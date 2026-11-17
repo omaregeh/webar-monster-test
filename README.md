@@ -18,10 +18,12 @@ Print a sheet, scan its QR code with an iPhone, and an animated 3D monster stand
 
 4. From the 4 corners of the square, plus its real size and the camera's field of view, it works out where the paper is in 3D. A "One Euro" filter smooths out the jitter.
 5. The monster is drawn on top of the camera picture, about 1.5× the marker width tall. By default the sheet is expected to be **taped upright on a wall**, with the text at the bottom. The monster then stands upright in front of the sheet, feet at the bottom edge of the black square, facing out of the wall towards you.
-6. **The small marker (ID 2, 50 mm) is different:** it shows a life-size **food menu** instead of the monster. Lay that sheet **flat on a table**; the dish sits on it, centred on the black square, facing the text side of the page. The lighting follows the room (see below).
+6. **The medium marker (ID 1, 100 mm) opens a void portal** instead of the monster. Tape it to a wall like the large one. A round hole about 30 cm across opens in the wall, centred on the black square, with a slowly turning dark swirl around its edge. Through the hole is a deep black space (3 m) full of stars at many depths: move the phone and the near stars slide past the far ones. Some star clusters are hidden off to the sides: step left, right, up or down and look in at an angle to find them, like looking around through a window.
+   - How the hole works: an invisible copy of the wall (it writes depth only, no colour) has a circle cut out of it. Anything behind the wall is hidden by it, except through the circle.
+7. **The small marker (ID 2, 50 mm) is different:** it shows a life-size **food menu** instead of the monster. Lay that sheet **flat on a table**; the dish sits on it, centred on the black square, facing the text side of the page. The lighting follows the room (see below).
    - **Swipe left or right** (in the middle of the screen) for the next or previous dish: Tonkotsu Ramen → Katsudon → Kitsune Udon → back to Ramen. The dots at the bottom show which one you're on. Scrolling up or down still hides and shows Safari's toolbar.
    - Bottom left: dish name and price. Bottom right: **Ingredients** button, which turns on labels with thin lines pointing at each ingredient. Tap it again to hide them.
-7. If it loses the marker for half a second, the monster disappears and a small monster in the corner says **"Look back at the marker!"**.
+8. If it loses the marker for half a second, the monster disappears and a small monster in the corner says **"Look back at the marker!"**.
 
 Tap the **top-left corner** of the screen to show or hide the debug panel (FPS, marker ID, size, distance).
 
@@ -64,14 +66,16 @@ All the easy settings are at the top of [`js/app.js`](js/app.js):
 - `WALL_FEET_AT`: where the monster's feet go on a wall, in marker widths from the centre (`-0.5` = bottom edge of the black square).
 - `LOST_AFTER_MS`, `MONSTER_HEIGHT_IN_MARKER_WIDTHS`, `DETECT_WIDTH`, and the smoothing settings.
 - `MAIN_LIGHT`: direction of the room's main light for the bowl (see above).
+- Portal (medium marker): `PORTAL_DIAMETER_M` (0.30 = 30 cm hole), `PORTAL_SPIN_SPEED` (turns per second of the swirl, 0.05), `PORTAL_STAR_COUNT` (7000), `PORTAL_DEPTH_M` (3 m of space behind the wall, at least 2).
 - `BOWL_MARKER_ID` (2): which marker shows the food menu. Dishes, prices and sizes are in `menu.json`.
-- The monster markers (0 and 1) still use `MARKER_MOUNT` / `WALL_FEET_AT` exactly as before.
+- The monster (large marker, ID 0) still uses `MARKER_MOUNT` / `WALL_FEET_AT` exactly as before.
 
 ## Files
 | Path | What it is |
 |------|------------|
 | `index.html`, `css/`, `js/` | The website (plain HTML/CSS/JS, no build step) |
 | `js/markers-config.js` | Marker IDs, sizes and codes. **Auto-generated** by `tools/make_markers.py` |
+| `js/portal.js` | The void portal: invisible wall with a hole, black space, stars, swirling rim |
 | `js/pose.js` | Works out the marker's 3D position from its corners |
 | `js/detect-worker.js`, `js/detector-core.js` | Marker detection, run in the background |
 | `vendor/` | Copies of three.js 0.186.1 and js-aruco2 2.0.0 (no CDN needed) |

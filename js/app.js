@@ -5,6 +5,7 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { MARKERS } from './markers-config.js';
 import { estimatePose } from './pose.js';
 import { OneEuroVec } from './oneeuro.js';
+import { createPortal } from './portal.js';
 
 // ============ EASY-TO-EDIT SETTINGS ============
 // Field of view of the iPhone 16 main ("1x", 26 mm-equivalent) camera, measured
@@ -12,7 +13,7 @@ import { OneEuroVec } from './oneeuro.js';
 // far, lower this a little; if it reads too close, raise it.
 const CAMERA_LONG_SIDE_FOV_DEG = 67;
 const DETECT_WIDTH = 640;          // detection runs on a frame this many px wide
-const LOST_AFTER_MS = 500;         // hide the monster after this long without the marker
+const LOST_AFTER_MS = 500;         // hide the monster/portal/menu after this long without the marker
 const MONSTER_HEIGHT_IN_MARKER_WIDTHS = 1.5;
 // Where the printed sheet is: 'wall' = taped upright on a wall (text at the
 // bottom), 'table' = lying flat. On a wall the monster stands upright in front
@@ -26,8 +27,23 @@ const MONSTER_URL = 'models/monster.glb';
 const POS_FILTER = { minCutoff: 0.8, beta: 2.0, dCutoff: 1.0 };
 const ROT_FILTER = { minCutoff: 0.8, beta: 3.0, dCutoff: 1.0 };
 
+// ---- Void portal: shown ONLY on the medium marker, with the sheet taped to a WALL ----
+const PORTAL_MARKER_ID = 1;        // the 100 mm marker. Marker 0 keeps the monster.
+// Size of the round hole, in metres, measured across (0.30 = 30 cm). It is
+// centred on the black square and may be much bigger than the paper.
+const PORTAL_DIAMETER_M = 0.30;
+// How fast the dark swirl around the edge turns, in turns per second.
+// 0 = still, 0.05 = slow and calm, 0.2 = fast.
+const PORTAL_SPIN_SPEED = 0.05;
+// How many stars are inside. More = denser sky but more work for the phone.
+// 7000 is easy for an iPhone 16; try 3000 on older phones.
+const PORTAL_STAR_COUNT = 7000;
+// How deep the void goes behind the wall, in metres. Stars are spread over this
+// depth: deeper = more stars that barely move when you move. Keep it 2 or more.
+const PORTAL_DEPTH_M = 3.0;
+
 // ---- Food menu: shown ONLY on the small marker, with the sheet lying FLAT on a table ----
-const BOWL_MARKER_ID = 2;          // the 50 mm marker. Markers 0 and 1 keep the monster.
+const BOWL_MARKER_ID = 2;          // the 50 mm marker.
 // Dishes, prices, ingredients, label points and bowl sizes are in menu.json.
 const MENU_URL = 'menu.json';
 // MAIN ROOM LIGHT for the bowl - change this to match your room.
@@ -42,6 +58,7 @@ const $ = (id) => document.getElementById(id);
 const video = $('video');
 const glCanvas = $('gl');
 const lostEl = $('lost');
+const lostBubble = lostEl.querySelector('.bubble');
 const debugEl = $('debug');
 const hintEl = $('hint');
 
@@ -136,7 +153,7 @@ function hasWebGL() {
 // ---------- 3D scene ----------
 let renderer, scene, camera3d, anchor, monsterHolder, mainMixer, mainMaterials = [], shadowBlob;
 let lostRenderer, lostScene, lostCamera, lostMixer;
-let monsterLights, activeModel = 'monster';
+let monsterLights, activeModel = 'monster', portal = null;
 let bowlLights, bowlSun, bowlHemi, bowlShadowCatcher, pmrem;
 let modelHeight = 1, modelBackZ = 0, modelDepth = 1;
 let lastFrameMs = performance.now();
@@ -163,6 +180,12 @@ async function initThree() {
   // holder orients the Y-up, +Z-facing model relative to the marker:
   //  wall:  model up = top of the page (marker +Y), facing out of the wall (+Z)
   //  table: model up = out of the paper (marker +Z), facing the page's bottom edge
+  // void portal (marker PORTAL_MARKER_ID), always wall mode: hole in the plane of the sheet
+  portal = createPortal({ diameterM: PORTAL_DIAMETER_M, spinSpeed: PORTAL_SPIN_SPEED,
+    starCount: PORTAL_STAR_COUNT, depthM: Math.max(2, PORTAL_DEPTH_M) });
+  portal.group.visible = false;
+  anchor.add(portal.group);
+
   monsterHolder = new THREE.Group();
   if (MARKER_MOUNT === 'table') monsterHolder.rotation.x = Math.PI / 2;
   anchor.add(monsterHolder);
@@ -601,12 +624,13 @@ function boxBlur(a, N, r, passes) {
 
 function setActiveModel(kind) {
   activeModel = kind;
-  const bowl = kind === 'bowl';
-  monsterHolder.visible = shadowBlob.visible = monsterLights.visible = !bowl;
+  const bowl = kind === 'bowl', monster = kind === 'monster';
+  monsterHolder.visible = shadowBlob.visible = monsterLights.visible = monster;
+  if (portal) portal.group.visible = kind === 'portal';
   if (bowlLights) bowlLights.visible = bowlHemi.visible = bowl;
   if (!bowl) for (const d of dishes) if (d.holder) d.holder.visible = false;
   $('credit').textContent = bowl ? 'Dishes: generated with TRELLIS.2 (MIT)'
-    : 'Monster: \u201cBlue Demon\u201d by Quaternius (CC0)';
+    : monster ? 'Monster: \u201cBlue Demon\u201d by Quaternius (CC0)' : '';
 }
 
 // ---------- room light estimate (from the camera picture) ----------
@@ -835,6 +859,8 @@ function onWorkerMessage(e) {
 
   if (m.id === BOWL_MARKER_ID) {
     if (activeModel !== 'bowl') setActiveModel('bowl');
+  } else if (m.id === PORTAL_MARKER_ID) {
+    if (activeModel !== 'portal') setActiveModel('portal');
   } else {
     if (activeModel !== 'monster') setActiveModel('monster');
     placeMonster(size);
@@ -868,6 +894,7 @@ function frame() {
       applyRoomLight(monsterOpacity);
     }
   }
+  if (activeModel === 'portal') portal.update(nowMs / 1000, monsterOpacity, renderer.getPixelRatio());
   mainMixer.update(dt);
   renderer.render(scene, camera3d);
   updateMenuUi(tracking);
@@ -875,6 +902,9 @@ function frame() {
 
   // overlay appears after LOST_AFTER_MS without the marker (also before the first sighting)
   const showLost = !tracking && arRunning;
+  if (showLost && !lostEl.classList.contains('show')) {
+    lostBubble.textContent = activeModel === 'portal' ? 'The portal closed. Look back at the marker!' : 'Look back at the marker!';
+  }
   lostEl.classList.toggle('show', showLost);
   if (showLost || parseFloat(getComputedStyle(lostEl).opacity) > 0.01) {
     lostMixer.update(dt);
@@ -902,6 +932,7 @@ function updateDebug(tracking) {
     `Focal      ${videoFocalPx().toFixed(0)} px (FOV ${CAMERA_LONG_SIDE_FOV_DEG} deg)`,
     `Camera     ${track0 ? track0.label : '-'}`,
     `Room light ${room.ready ? `bright ${(room.lum / 0.18).toFixed(2)}, contrast ${room.contrast.toFixed(2)}, colour #${tmpTint.setRGB(room.r, room.g, room.b).multiplyScalar(1 / Math.max(room.r, room.g, room.b, 1e-4)).getHexString()}` : '-'}`,
+    `Portal     ${portal ? `${portal.starCount} stars, ${PORTAL_DIAMETER_M * 100} cm, ${PORTAL_DEPTH_M} m deep` : '-'}`,
     `Menu       ${menuError ? 'FAILED: ' + menuError : !menu ? 'loading...' : `dish ${dishIndex + 1}/${dishes.length}, loaded ${dishes.filter((d) => d.holder).length}/${dishes.length}${envReady ? ', reflections on' : ''}`}`,
   ].join('\n');
 }
