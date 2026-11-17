@@ -1,8 +1,13 @@
 {
   "name": "webar-monster-tools",
   "private": true,
-  "description": "Dev-only: runs the browser marker detector in Node to verify the printed markers.",
+  "description": "Dev-only: verifies the printed markers (runs the browser detector in Node) and shrinks 3D models.",
   "devDependencies": {
-    "pngjs": "7.0.0"
+    "@gltf-transform/core": "4.5.1",
+    "@gltf-transform/extensions": "4.5.1",
+    "@gltf-transform/functions": "4.5.1",
+    "meshoptimizer": "1.3.0",
+    "pngjs": "7.0.0",
+    "sharp": "0.35.5"
   }
 }

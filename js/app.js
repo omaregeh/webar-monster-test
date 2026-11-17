@@ -25,6 +25,17 @@ const MONSTER_URL = 'models/monster.glb';
 // One Euro smoothing (see js/oneeuro.js). Position is measured in marker widths.
 const POS_FILTER = { minCutoff: 0.8, beta: 2.0, dCutoff: 1.0 };
 const ROT_FILTER = { minCutoff: 0.8, beta: 3.0, dCutoff: 1.0 };
+
+// ---- Ramen bowl: shown ONLY on the small marker, with the sheet lying FLAT on a table ----
+const BOWL_MARKER_ID = 2;          // the 50 mm marker. Markers 0 and 1 keep the monster.
+const BOWL_URL = 'models/ramen.glb';
+const BOWL_WIDTH_M = 0.18;         // real-world width of the bowl in metres (18 cm)
+// MAIN ROOM LIGHT for the bowl - change this to match your room.
+// Picture the sheet lying on the table with its text towards you:
+//   elevationDeg: how high the light is. 90 = straight overhead, 45 = halfway, 15 = low (e.g. a window)
+//   azimuthDeg:   which side it comes from. 0 = from the far side (top of the page),
+//                 90 = from the right, 180 = from behind you, 270 = from the left
+const MAIN_LIGHT = { elevationDeg: 55, azimuthDeg: 30 };
 // ===============================================
 
 const $ = (id) => document.getElementById(id);
@@ -125,6 +136,8 @@ function hasWebGL() {
 // ---------- 3D scene ----------
 let renderer, scene, camera3d, anchor, monsterHolder, mainMixer, mainMaterials = [], shadowBlob;
 let lostRenderer, lostScene, lostCamera, lostMixer;
+let monsterLights, activeModel = 'monster';
+let bowlHolder = null, bowlMaterials = [], bowlLights, bowlSun, bowlHemi, bowlShadowCatcher, bowlContactShadow, pmrem;
 let modelHeight = 1, modelBackZ = 0, modelDepth = 1;
 let lastFrameMs = performance.now();
 
@@ -134,10 +147,13 @@ async function initThree() {
   renderer.setClearColor(0x000000, 0);
   scene = new THREE.Scene();
   camera3d = new THREE.PerspectiveCamera(50, 1, 0.01, 50);
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x444466, 2.2));
+  // The monster's lights (unchanged). The bowl has its own room-matched lights.
+  monsterLights = new THREE.Group();
+  monsterLights.add(new THREE.HemisphereLight(0xffffff, 0x444466, 2.2));
   const sun = new THREE.DirectionalLight(0xffffff, 2.0);
   sun.position.set(0.5, 1, 1.5);
-  scene.add(sun);
+  monsterLights.add(sun);
+  scene.add(monsterLights);
 
   // anchor = the marker. Its +Z axis sticks out of the paper.
   anchor = new THREE.Group();
@@ -217,6 +233,228 @@ async function initThree() {
   lostCamera.lookAt(0, h * 0.48, 0);
 }
 
+// ---------- ramen bowl (marker BOWL_MARKER_ID, table mode) ----------
+// Loaded in the background so the monster can start right away.
+async function initBowl() {
+  const gltf = await new GLTFLoader().loadAsync(BOWL_URL);
+  const model = gltf.scene;
+  model.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(model);
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  const s = BOWL_WIDTH_M / Math.max(size.x, size.z);
+
+  const contactTex = bakeContactShadow(model, box);
+  const span = Math.max(size.x, size.z) * CONTACT_PAD;
+
+  model.position.set(-center.x, -box.min.y, -center.z); // centred, bottom on the paper
+  model.traverse((o) => {
+    if (o.isMesh) {
+      o.frustumCulled = false;
+      o.castShadow = true;
+      o.receiveShadow = true;
+      bowlMaterials.push(o.material);
+    }
+  });
+  const fit = new THREE.Group();     // model units -> metres
+  fit.scale.setScalar(s);
+  fit.add(model);
+  // soft contact shadow, baked once from the bowl's shape (the bowl doesn't move)
+  bowlContactShadow = new THREE.Mesh(new THREE.PlaneGeometry(span, span),
+    new THREE.MeshBasicMaterial({ color: 0x000000, map: contactTex, transparent: true, depthWrite: false }));
+  bowlContactShadow.rotation.x = -Math.PI / 2;
+  bowlContactShadow.position.y = 0.0006 / s;
+  bowlContactShadow.renderOrder = 2;
+  fit.add(bowlContactShadow);
+
+  bowlHolder = new THREE.Group();
+  bowlHolder.rotation.x = Math.PI / 2; // model up = out of the paper, front faces the page's bottom edge
+  bowlHolder.add(fit);
+  bowlHolder.visible = false;
+  anchor.add(bowlHolder);
+
+  // Lights, fixed to the table (= the marker), so they stay put as you walk around.
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  bowlLights = new THREE.Group();
+  bowlLights.visible = false;
+  const el = THREE.MathUtils.degToRad(MAIN_LIGHT.elevationDeg);
+  const az = THREE.MathUtils.degToRad(MAIN_LIGHT.azimuthDeg);
+  // marker axes: +X = right, +Y = top of the page, +Z = up out of the table
+  const dir = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.cos(az) * Math.cos(el), Math.sin(el));
+  bowlSun = new THREE.DirectionalLight(0xffffff, 2.0);
+  bowlSun.position.copy(dir).multiplyScalar(0.6);
+  bowlSun.target.position.set(0, 0, 0.04);
+  bowlSun.castShadow = true;
+  bowlSun.shadow.mapSize.set(1024, 1024);
+  Object.assign(bowlSun.shadow.camera, { left: -0.25, right: 0.25, top: 0.25, bottom: -0.25, near: 0.05, far: 1.5 });
+  bowlSun.shadow.camera.updateProjectionMatrix();
+  bowlSun.shadow.bias = -0.0005;
+  bowlSun.shadow.normalBias = 0.0015;
+  bowlSun.shadow.radius = 5;
+  bowlLights.add(bowlSun, bowlSun.target);
+  // invisible table top that only shows the bowl's shadow
+  bowlShadowCatcher = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.6), new THREE.ShadowMaterial({ opacity: 0.35, depthWrite: false }));
+  bowlShadowCatcher.position.z = 0.0003;
+  bowlShadowCatcher.receiveShadow = true;
+  bowlShadowCatcher.renderOrder = 1;
+  bowlLights.add(bowlShadowCatcher);
+  anchor.add(bowlLights);
+  // soft fill light; its "sky" side is kept pointing up from the table in applyRoomLight()
+  bowlHemi = new THREE.HemisphereLight(0xffffff, 0x666666, 1.0);
+  bowlHemi.visible = false;
+  scene.add(bowlHemi);
+
+  pmrem = new THREE.PMREMGenerator(renderer);
+  pmrem.compileEquirectangularShader();
+  setActiveModel(activeModel);
+}
+
+// Contact shadow: darken the table where the bowl is close to it. Baked on the
+// CPU from the vertices into a small texture, then blurred.
+const CONTACT_PAD = 1.6; // texture covers this many bowl-widths
+function bakeContactShadow(model, box) {
+  const N = 128;
+  const size = box.getSize(new THREE.Vector3());
+  const span = Math.max(size.x, size.z) * CONTACT_PAD;
+  const cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2, H = size.y;
+  const near = new Float32Array(N * N), wide = new Float32Array(N * N);
+  const v = new THREE.Vector3();
+  model.traverse((o) => {
+    if (!o.isMesh) return;
+    const pos = o.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+      const h = (v.y - box.min.y) / H; // 0 = touching the table, 1 = top
+      if (h > 0.5) continue;
+      const gx = Math.floor(((v.x - cx) / span + 0.5) * N);
+      const gy = Math.floor((0.5 - (v.z - cz) / span) * N); // texture rows run towards -Z on the plane
+      if (gx < 0 || gy < 0 || gx >= N || gy >= N) continue;
+      const k = gy * N + gx;
+      if (h < 0.06) near[k] = Math.max(near[k], 1 - h / 0.06);
+      wide[k] = Math.max(wide[k], 1 - h / 0.5);
+    }
+  });
+  boxBlur(near, N, 2, 2);
+  boxBlur(wide, N, 6, 3);
+  const data = new Uint8Array(N * N * 4);
+  for (let k = 0; k < N * N; k++) data[k * 4 + 3] = Math.min(1, 1.6 * near[k] + 0.9 * wide[k]) * 255;
+  const tex = new THREE.DataTexture(data, N, N);
+  tex.magFilter = tex.minFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+function boxBlur(a, N, r, passes) {
+  const tmp = new Float32Array(N * N);
+  for (let p = 0; p < passes; p++) {
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      let s = 0;
+      for (let d = -r; d <= r; d++) s += a[y * N + Math.min(N - 1, Math.max(0, x + d))];
+      tmp[y * N + x] = s / (2 * r + 1);
+    }
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      let s = 0;
+      for (let d = -r; d <= r; d++) s += tmp[Math.min(N - 1, Math.max(0, y + d)) * N + x];
+      a[y * N + x] = s / (2 * r + 1);
+    }
+  }
+}
+
+function setActiveModel(kind) {
+  activeModel = kind;
+  const bowl = kind === 'bowl';
+  monsterHolder.visible = shadowBlob.visible = monsterLights.visible = !bowl;
+  if (bowlHolder) bowlHolder.visible = bowlLights.visible = bowlHemi.visible = bowl;
+  $('credit').textContent = bowl ? 'Ramen bowl: generated with TRELLIS.2 (MIT)'
+    : 'Monster: \u201cBlue Demon\u201d by Quaternius (CC0)';
+}
+
+// ---------- room light estimate (from the camera picture) ----------
+// Measured on the small detection frame: average brightness, average colour and
+// contrast. iPhone auto-exposure keeps pictures mid-grey, so "brightness" here
+// means "how bright the picture is", which is exactly what the bowl must match.
+const SRGB_TO_LINEAR = new Float32Array(256).map((_, i) => {
+  const c = i / 255;
+  return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+});
+const room = { lum: 0.18, r: 1, g: 1, b: 1, contrast: 0.6, ready: false };
+
+function measureRoomLight(d, w, h) {
+  let sr = 0, sg = 0, sb = 0, sl = 0, sl2 = 0, n = 0;
+  for (let y = 4; y < h; y += 8) {
+    for (let x = 4; x < w; x += 8) {
+      const i = (y * w + x) * 4;
+      const r = SRGB_TO_LINEAR[d[i]], g = SRGB_TO_LINEAR[d[i + 1]], b = SRGB_TO_LINEAR[d[i + 2]];
+      const L = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      sr += r; sg += g; sb += b; sl += L; sl2 += L * L; n++;
+    }
+  }
+  if (!n) return;
+  const L = sl / n;
+  const std = Math.sqrt(Math.max(0, sl2 / n - L * L));
+  const Ls = Math.max(1e-4, L);
+  const k = room.ready ? 0.08 : 1; // smooth over ~half a second
+  room.lum += (L - room.lum) * k;
+  room.r += (sr / n / Ls - room.r) * k;
+  room.g += (sg / n / Ls - room.g) * k;
+  room.b += (sb / n / Ls - room.b) * k;
+  room.contrast += (std / Ls - room.contrast) * k;
+  room.ready = true;
+}
+
+const tmpTint = new THREE.Color(), WHITE = new THREE.Color(1, 1, 1), tmpUp = new THREE.Vector3();
+function applyRoomLight(opacity) {
+  const exposure = THREE.MathUtils.clamp(room.lum / 0.18, 0.25, 2.5); // 1 = typical indoor picture
+  // colour of the room, softened (walls and table colour the picture too)
+  tmpTint.setRGB(room.r, room.g, room.b);
+  const mx = Math.max(tmpTint.r, tmpTint.g, tmpTint.b, 1e-4);
+  tmpTint.multiplyScalar(1 / mx);
+  tmpTint.lerp(WHITE, 0.4);
+  // contrast: flat/soft light -> weaker sun, lighter shadow; harsh lamp -> stronger
+  const direct = THREE.MathUtils.clamp((room.contrast - 0.3) / 0.9, 0, 1);
+  bowlSun.color.copy(tmpTint);
+  bowlSun.intensity = exposure * (0.9 + 1.8 * direct);
+  bowlHemi.color.copy(tmpTint);
+  bowlHemi.groundColor.copy(tmpTint).multiplyScalar(0.45);
+  bowlHemi.intensity = exposure * (envReady ? 0.45 : 1.4);
+  bowlHemi.position.set(0, 0, 1).applyQuaternion(anchor.quaternion); // "sky" = up from the table
+  bowlShadowCatcher.material.opacity = (0.18 + 0.32 * direct) * opacity;
+  bowlContactShadow.material.opacity = 0.8 * opacity;
+}
+
+// ---------- rough reflections from the camera picture ----------
+// About once a second, the camera picture becomes a small panorama (picture +
+// mirrored copy so it wraps without a seam), which three.js pre-blurs into a
+// reflection/ambient map for the bowl's PBR materials.
+const ENV_EVERY_MS = 1000;
+const envCanvas = document.createElement('canvas');
+envCanvas.width = 256; envCanvas.height = 128;
+const envCtx = envCanvas.getContext('2d');
+const envTex = new THREE.CanvasTexture(envCanvas);
+envTex.colorSpace = THREE.SRGBColorSpace;
+envTex.mapping = THREE.EquirectangularReflectionMapping;
+let envRT = null, envReady = false, lastEnvMs = -Infinity;
+
+function updateEnvFromCamera(now) {
+  if (now - lastEnvMs < ENV_EVERY_MS || video.readyState < 2 || !video.videoWidth) return;
+  lastEnvMs = now;
+  envCtx.drawImage(video, 0, 0, 128, 128);
+  envCtx.save();
+  envCtx.translate(256, 0); envCtx.scale(-1, 1);
+  envCtx.drawImage(video, 0, 0, 128, 128);
+  envCtx.restore();
+  envTex.needsUpdate = true;
+  const rt = pmrem.fromEquirectangular(envTex);
+  for (const m of bowlMaterials) {
+    if (!m.envMap) m.needsUpdate = true;
+    m.envMap = rt.texture;
+    m.envMapIntensity = 1.0;
+  }
+  if (envRT) envRT.dispose();
+  envRT = rt;
+  envReady = true;
+}
+
 // Size and position the monster (and its soft shadow) for a marker of `size` metres.
 function placeMonster(size) {
   const s = (MONSTER_HEIGHT_IN_MARKER_WIDTHS * size) / modelHeight;
@@ -238,7 +476,7 @@ function placeMonster(size) {
 }
 
 function setMonsterOpacity(a) {
-  for (const m of mainMaterials) {
+  for (const m of mainMaterials.concat(bowlMaterials)) {
     const isShadow = m === shadowBlob.material;
     m.opacity = a;
     if (!isShadow) {
@@ -297,6 +535,7 @@ function sendFrame() {
   if (detectCanvas.width !== w || detectCanvas.height !== h) { detectCanvas.width = w; detectCanvas.height = h; spareBuffer = null; }
   detectCtx.drawImage(video, 0, 0, w, h);
   const img = detectCtx.getImageData(0, 0, w, h);
+  measureRoomLight(img.data, w, h);
   let buf = spareBuffer && spareBuffer.byteLength === img.data.byteLength ? new Uint8ClampedArray(spareBuffer) : null;
   if (buf) buf.set(img.data); else buf = img.data;
   workerBusy = true;
@@ -355,7 +594,12 @@ function onWorkerMessage(e) {
   anchor.quaternion.set(q[0], q[1], q[2], q[3]).normalize();
   lastQ = anchor.quaternion.clone();
 
-  placeMonster(size);
+  if (m.id === BOWL_MARKER_ID) {
+    if (activeModel !== 'bowl') setActiveModel('bowl');
+  } else {
+    if (activeModel !== 'monster') setActiveModel('monster');
+    placeMonster(size);
+  }
 
   Object.assign(track, { id: m.id, name: m.name, sizeMm: m.sizeMm, distCm: Math.hypot(...t) * 100, rms: pose.rmsPx, hamming: m.hamming });
 }
@@ -378,6 +622,10 @@ function frame() {
   monsterOpacity += Math.sign(target - monsterOpacity) * Math.min(Math.abs(target - monsterOpacity), dt / 0.3);
   anchor.visible = monsterOpacity > 0.01;
   setMonsterOpacity(monsterOpacity);
+  if (activeModel === 'bowl' && bowlHolder && anchor.visible) {
+    updateEnvFromCamera(now);
+    applyRoomLight(monsterOpacity);
+  }
   mainMixer.update(dt);
   renderer.render(scene, camera3d);
 
@@ -409,6 +657,8 @@ function updateDebug(tracking) {
     `Video      ${video.videoWidth}x${video.videoHeight}, detect ${detectCanvas.width}x${detectCanvas.height}`,
     `Focal      ${videoFocalPx().toFixed(0)} px (FOV ${CAMERA_LONG_SIDE_FOV_DEG} deg)`,
     `Camera     ${track0 ? track0.label : '-'}`,
+    `Room light ${room.ready ? `bright ${(room.lum / 0.18).toFixed(2)}, contrast ${room.contrast.toFixed(2)}, colour #${tmpTint.setRGB(room.r, room.g, room.b).multiplyScalar(1 / Math.max(room.r, room.g, room.b, 1e-4)).getHexString()}` : '-'}`,
+    `Bowl       ${bowlHolder ? 'loaded' : bowlError ? 'FAILED: ' + bowlError : 'loading...'}${envReady ? ', reflections on' : ''}`,
   ].join('\n');
 }
 
@@ -420,7 +670,7 @@ $('debugHit').addEventListener('click', () => {
 });
 
 // ---------- camera start ----------
-let arRunning = false, threeReady = null;
+let arRunning = false, threeReady = null, bowlError = null;
 
 async function startAR(force = false) {
   hideMessage();
@@ -488,6 +738,8 @@ window.addEventListener('scroll', () => hintEl.classList.remove('show'), { passi
   if (!hasWebGL()) return showMessage('webgl');
   if (inAppBrowser) showMessage('inapp');
   threeReady = Promise.all([initThree(), initWorker()]);
+  // the bowl loads in the background; the monster doesn't wait for it
+  threeReady.then(() => initBowl()).catch((e) => { bowlError = (e && e.message) || String(e); console.error(e); });
   threeReady.then(resetStartButton).catch((e) => showMessage('generic', 'Could not load: ' + (e.message || e)));
   $('startBtn').addEventListener('click', () => startAR());
 })();

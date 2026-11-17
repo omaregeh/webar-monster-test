@@ -18,9 +18,19 @@ Print a sheet, scan its QR code with an iPhone, and an animated 3D monster stand
 
 4. From the 4 corners of the square, plus its real size and the camera's field of view, it works out where the paper is in 3D. A "One Euro" filter smooths out the jitter.
 5. The monster is drawn on top of the camera picture, about 1.5× the marker width tall. By default the sheet is expected to be **taped upright on a wall**, with the text at the bottom. The monster then stands upright in front of the sheet, feet at the bottom edge of the black square, facing out of the wall towards you.
-6. If it loses the marker for half a second, the monster disappears and a small monster in the corner says **"Look back at the marker!"**.
+6. **The small marker (ID 2, 50 mm) is different:** it shows a life-size **ramen bowl** (about 18 cm wide) instead of the monster. Lay that sheet **flat on a table**; the bowl sits on it, centred on the black square, with the egg and pork facing the text side of the page. The bowl's lighting follows the room (see below).
+7. If it loses the marker for half a second, the monster disappears and a small monster in the corner says **"Look back at the marker!"**.
 
 Tap the **top-left corner** of the screen to show or hide the debug panel (FPS, marker ID, size, distance).
+
+## How the bowl's lighting matches the room
+A browser can't see the room's real lights, so the site makes a good guess from the camera picture:
+- **Brightness and colour:** every frame it measures how bright the picture is, its average colour, and how contrasty it is. The bowl's lights follow: brighter picture = brighter bowl, warm lamp = warmer bowl, harsh light = stronger shadow, soft light = softer.
+- **Reflections:** about once a second the camera picture is turned into a blurry "surroundings" map that the bowl reflects (it also gives the bowl its soft fill light). It's rough: the phone can only see what's in front of it.
+- **Shadows:** a soft contact shadow right under the bowl (always), plus a shadow from the main light.
+- **Light direction:** the site can't measure this, so you set it: `MAIN_LIGHT` at the top of `js/app.js`.
+  Picture the sheet on the table with its text towards you. `elevationDeg` is how high the light is (90 = overhead, 15 = low window light). `azimuthDeg` is the side it comes from (0 = far side, 90 = right, 180 = behind you, 270 = left). Tip: look at a real cup's shadow next to the sheet and set the numbers so the bowl's shadow points the same way.
+- Tap the top-left corner for the debug panel: the **Room light** line shows what was measured.
 
 ## Printing
 - Open `markers/markers.pdf` and print on **US Letter** paper.
@@ -36,6 +46,9 @@ All the easy settings are at the top of [`js/app.js`](js/app.js):
 - `MARKER_MOUNT`: `'wall'` (default) or `'table'` (sheet lying flat, monster standing on it).
 - `WALL_FEET_AT`: where the monster's feet go on a wall, in marker widths from the centre (`-0.5` = bottom edge of the black square).
 - `LOST_AFTER_MS`, `MONSTER_HEIGHT_IN_MARKER_WIDTHS`, `DETECT_WIDTH`, and the smoothing settings.
+- `MAIN_LIGHT`: direction of the room's main light for the bowl (see above).
+- `BOWL_MARKER_ID` (2), `BOWL_WIDTH_M` (0.18 = 18 cm): which marker shows the bowl, and its real size.
+- The monster markers (0 and 1) still use `MARKER_MOUNT` / `WALL_FEET_AT` exactly as before.
 
 ## Files
 | Path | What it is |
@@ -46,6 +59,7 @@ All the easy settings are at the top of [`js/app.js`](js/app.js):
 | `js/detect-worker.js`, `js/detector-core.js` | Marker detection, run in the background |
 | `vendor/` | Copies of three.js 0.186.1 and js-aruco2 2.0.0 (no CDN needed) |
 | `models/monster.glb` | The monster (Quaternius, CC0), 591 KB |
+| `models/ramen.glb` | The ramen bowl (made with TRELLIS.2), 2.65 MB (shrunk from 11.2 MB) |
 | `markers/` | The printable PDF and preview PNGs |
 | `tools/` | Scripts that make the markers and check them |
 
@@ -68,6 +82,14 @@ pdftoppm -scale-to-x 640 -scale-to-y -1 -png markers/markers.pdf tools/test_imag
 node tools/verify_markers.mjs
 ```
 Last result: all 6 PDF pages were detected, with measured sizes of 149.9 / 100.0 / 49.9 mm. All 18 out of 18 fake camera views were detected, with distance error at most 1.5% and tilt error at most 1.6°.
+
+## Shrinking a new AI-generated model
+`tools/shrink_model.mjs` simplifies the mesh, re-compresses textures as WebP and quantizes vertices, keeping PBR materials:
+```bash
+cd ~/webar-monster-test/tools && npm ci
+node shrink_model.mjs ../incoming/<your-model>.glb ../models/ramen.glb
+```
+It prints the triangle count and file size before and after.
 
 ## Testing on your computer
 ```bash
