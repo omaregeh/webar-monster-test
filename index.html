@@ -28,6 +28,14 @@
     <canvas id="lostgl" width="160" height="200"></canvas>
   </div>
 
+  <!-- Food menu (small marker): ingredient labels, dish name + price, dots, Ingredients button -->
+  <div id="labels" class="fade" aria-live="polite"><svg id="labelLines" aria-hidden="true"></svg></div>
+  <div id="menuUi" class="fade">
+    <div id="dishInfo"><div id="dishName"></div><div id="dishPrice"></div></div>
+    <div id="dishDots" aria-hidden="true"></div>
+    <button id="ingBtn" type="button" aria-pressed="false">Ingredients</button>
+  </div>
+
   <div id="hint" class="fade">Swipe up for full screen &uarr;</div>
   <div id="credit">Monster: &ldquo;Blue Demon&rdquo; by Quaternius (CC0)</div>
 
@@ -40,7 +48,7 @@
     <div class="card">
       <h1>Monster AR</h1>
       <p>Print a marker sheet and tape it <b>upright on a wall</b> (text at the bottom). Tap <b>Start AR</b>, then point your camera at the black-and-white square.</p>
-      <p>Small marker (page 3)? Lay it <b>flat on a table</b> for a life-size bowl of ramen.</p>
+      <p>Small marker (page 3)? Lay it <b>flat on a table</b> for a life-size food menu: swipe left or right to change dish.</p>
       <button id="startBtn" class="big" type="button" disabled>Loading&hellip;</button>
       <p class="small">The camera turns on only after you tap.</p>
       <p class="small">Need the markers? <a href="markers/markers.pdf">Download markers.pdf</a><br>

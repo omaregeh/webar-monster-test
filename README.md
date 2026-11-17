@@ -18,10 +18,27 @@ Print a sheet, scan its QR code with an iPhone, and an animated 3D monster stand
 
 4. From the 4 corners of the square, plus its real size and the camera's field of view, it works out where the paper is in 3D. A "One Euro" filter smooths out the jitter.
 5. The monster is drawn on top of the camera picture, about 1.5× the marker width tall. By default the sheet is expected to be **taped upright on a wall**, with the text at the bottom. The monster then stands upright in front of the sheet, feet at the bottom edge of the black square, facing out of the wall towards you.
-6. **The small marker (ID 2, 50 mm) is different:** it shows a life-size **ramen bowl** (about 18 cm wide) instead of the monster. Lay that sheet **flat on a table**; the bowl sits on it, centred on the black square, with the egg and pork facing the text side of the page. The bowl's lighting follows the room (see below).
+6. **The small marker (ID 2, 50 mm) is different:** it shows a life-size **food menu** instead of the monster. Lay that sheet **flat on a table**; the dish sits on it, centred on the black square, facing the text side of the page. The lighting follows the room (see below).
+   - **Swipe left or right** (in the middle of the screen) for the next or previous dish: Tonkotsu Ramen → Katsudon → Kitsune Udon → back to Ramen. The dots at the bottom show which one you're on. Scrolling up or down still hides and shows Safari's toolbar.
+   - Bottom left: dish name and price. Bottom right: **Ingredients** button, which turns on labels with thin lines pointing at each ingredient. Tap it again to hide them.
 7. If it loses the marker for half a second, the monster disappears and a small monster in the corner says **"Look back at the marker!"**.
 
 Tap the **top-left corner** of the screen to show or hide the debug panel (FPS, marker ID, size, distance).
+
+## The menu: `menu.json`
+Everything about the dishes is in [`menu.json`](menu.json), so you can change it without touching code:
+- Order of the dishes, `name`, `price` (a number) and `currency` (CAD, for all dishes).
+- `model` (the .glb file) and `widthM`, the bowl's real width in metres (0.18 = 18 cm).
+- `ingredients`: each one has a `name`, and `at` = where its label line points. Leave `at` out and the ingredient is listed but not labelled (e.g. rice hidden under the katsu).
+
+### Fixing a label that points to the wrong spot
+`at` is `[x, y, z]`, measured in **bowl widths** from the centre of the bowl's bottom, looking at the sheet with its text towards you:
+- `x`: **right is +**, left is −. `0.1` on an 18 cm bowl = 1.8 cm.
+- `y`: height above the table. Bowls are about `0.4`–`0.75` high at the food surface. If the dot looks like it is floating, make `y` smaller; if it is buried, make it bigger.
+- `z`: **towards you is +**, away (the far side) is −.
+
+Example: the green onion dot is a bit too far right and too close to you: change `"at": [-0.02, 0.572, -0.08]` to `[-0.06, 0.572, -0.12]`. Change in steps of about 0.03–0.05, commit, wait a minute for GitHub Pages, and reload.
+The points were found by rendering each bowl from straight above with a grid, looking at where each ingredient is, and then measuring the surface height at that spot.
 
 ## How the bowl's lighting matches the room
 A browser can't see the room's real lights, so the site makes a good guess from the camera picture:
@@ -47,7 +64,7 @@ All the easy settings are at the top of [`js/app.js`](js/app.js):
 - `WALL_FEET_AT`: where the monster's feet go on a wall, in marker widths from the centre (`-0.5` = bottom edge of the black square).
 - `LOST_AFTER_MS`, `MONSTER_HEIGHT_IN_MARKER_WIDTHS`, `DETECT_WIDTH`, and the smoothing settings.
 - `MAIN_LIGHT`: direction of the room's main light for the bowl (see above).
-- `BOWL_MARKER_ID` (2), `BOWL_WIDTH_M` (0.18 = 18 cm): which marker shows the bowl, and its real size.
+- `BOWL_MARKER_ID` (2): which marker shows the food menu. Dishes, prices and sizes are in `menu.json`.
 - The monster markers (0 and 1) still use `MARKER_MOUNT` / `WALL_FEET_AT` exactly as before.
 
 ## Files
@@ -59,7 +76,10 @@ All the easy settings are at the top of [`js/app.js`](js/app.js):
 | `js/detect-worker.js`, `js/detector-core.js` | Marker detection, run in the background |
 | `vendor/` | Copies of three.js 0.186.1 and js-aruco2 2.0.0 (no CDN needed) |
 | `models/monster.glb` | The monster (Quaternius, CC0), 591 KB |
-| `models/ramen.glb` | The ramen bowl (made with TRELLIS.2), 2.65 MB (shrunk from 11.2 MB) |
+| `menu.json` | The food menu: dishes, prices, ingredients, label points, bowl sizes |
+| `models/ramen.glb` | Tonkotsu ramen (made with TRELLIS.2), 2.65 MB (shrunk from 11.23 MB) |
+| `models/katsudon.glb` | Katsudon (made with TRELLIS.2), 2.50 MB (shrunk from 11.03 MB) |
+| `models/udon.glb` | Kitsune udon (made with TRELLIS.2), 1.92 MB (shrunk from 9.75 MB) |
 | `markers/` | The printable PDF and preview PNGs |
 | `tools/` | Scripts that make the markers and check them |
 
@@ -87,7 +107,7 @@ Last result: all 6 PDF pages were detected, with measured sizes of 149.9 / 100.0
 `tools/shrink_model.mjs` simplifies the mesh, re-compresses textures as WebP and quantizes vertices, keeping PBR materials:
 ```bash
 cd ~/webar-monster-test/tools && npm ci
-node shrink_model.mjs ../incoming/<your-model>.glb ../models/ramen.glb
+node shrink_model.mjs ../incoming/<your-model>.glb ../models/<name>.glb
 ```
 It prints the triangle count and file size before and after.
 

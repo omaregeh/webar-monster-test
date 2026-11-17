@@ -7,13 +7,17 @@
 - **License:** CC0 1.0 Universal (public domain) — https://creativecommons.org/publicdomain/zero/1.0/
   (no attribution required, but we credit the author anyway — thank you, Quaternius!)
 
-## 3D ramen bowl
-- **Made with:** Microsoft TRELLIS.2 (AI image-to-3D generator) — https://github.com/microsoft/TRELLIS.2
-- **TRELLIS.2 license:** MIT License
-- **File used:** our own TRELLIS.2 output, shrunk for phones by `tools/shrink_model.mjs`
-  (mesh simplified 287k → 49k triangles, textures re-compressed as WebP, vertices quantized;
-  PBR materials kept) into `models/ramen.glb`
-- Shown only on marker ID 2 (the small 50 mm one).
+## 3D food models (menu on marker ID 2, the small 50 mm one)
+All three were made with **Microsoft TRELLIS.2** (AI image-to-3D generator) —
+https://github.com/microsoft/TRELLIS.2 — **MIT License**. Each is our own TRELLIS.2 output, shrunk
+for phones by `tools/shrink_model.mjs` (mesh simplified, textures re-compressed as WebP, vertices
+quantized; PBR materials kept).
+
+| Dish | Source file | Site file | Triangles | Size |
+|------|-------------|-----------|-----------|------|
+| Tonkotsu ramen | `sample_2026-11-17T052500.614.glb` | `models/ramen.glb` | 287,073 → 48,802 | 11.23 → 2.65 MB |
+| Katsudon | `katsudon.glb` | `models/katsudon.glb` | 290,719 → 52,192 | 11.03 → 2.50 MB |
+| Kitsune udon | `udon.glb` | `models/udon.glb` | 276,775 → 47,050 | 9.75 → 1.92 MB |
 
 ## Libraries (copied into `vendor/`, no CDN)
 - **three.js 0.186.1** — MIT License — https://github.com/mrdoob/three.js — `vendor/three/LICENSE`

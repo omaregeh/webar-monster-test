@@ -26,10 +26,10 @@ const MONSTER_URL = 'models/monster.glb';
 const POS_FILTER = { minCutoff: 0.8, beta: 2.0, dCutoff: 1.0 };
 const ROT_FILTER = { minCutoff: 0.8, beta: 3.0, dCutoff: 1.0 };
 
-// ---- Ramen bowl: shown ONLY on the small marker, with the sheet lying FLAT on a table ----
+// ---- Food menu: shown ONLY on the small marker, with the sheet lying FLAT on a table ----
 const BOWL_MARKER_ID = 2;          // the 50 mm marker. Markers 0 and 1 keep the monster.
-const BOWL_URL = 'models/ramen.glb';
-const BOWL_WIDTH_M = 0.18;         // real-world width of the bowl in metres (18 cm)
+// Dishes, prices, ingredients, label points and bowl sizes are in menu.json.
+const MENU_URL = 'menu.json';
 // MAIN ROOM LIGHT for the bowl - change this to match your room.
 // Picture the sheet lying on the table with its text towards you:
 //   elevationDeg: how high the light is. 90 = straight overhead, 45 = halfway, 15 = low (e.g. a window)
@@ -137,7 +137,7 @@ function hasWebGL() {
 let renderer, scene, camera3d, anchor, monsterHolder, mainMixer, mainMaterials = [], shadowBlob;
 let lostRenderer, lostScene, lostCamera, lostMixer;
 let monsterLights, activeModel = 'monster';
-let bowlHolder = null, bowlMaterials = [], bowlLights, bowlSun, bowlHemi, bowlShadowCatcher, bowlContactShadow, pmrem;
+let bowlLights, bowlSun, bowlHemi, bowlShadowCatcher, pmrem;
 let modelHeight = 1, modelBackZ = 0, modelDepth = 1;
 let lastFrameMs = performance.now();
 
@@ -233,47 +233,82 @@ async function initThree() {
   lostCamera.lookAt(0, h * 0.48, 0);
 }
 
-// ---------- ramen bowl (marker BOWL_MARKER_ID, table mode) ----------
-// Loaded in the background so the monster can start right away.
-async function initBowl() {
-  const gltf = await new GLTFLoader().loadAsync(BOWL_URL);
+// ---------- food menu (marker BOWL_MARKER_ID, table mode) ----------
+// Dishes (name, price, model, real size, ingredients and label points) come
+// from menu.json, so the menu can be edited without touching code.
+// Everything loads in the background so the monster can start right away.
+let menu = null, dishes = [], dishIndex = 0, dishAnim = null;
+const DISH_ANIM_S = 0.35;   // carousel animation length
+const DISH_SLIDE_M = 0.10;  // how far a dish slides sideways while changing (metres)
+
+async function initMenu() {
+  const res = await fetch(MENU_URL, { cache: 'no-cache' });
+  if (!res.ok) throw new Error(`${MENU_URL}: HTTP ${res.status}`);
+  menu = await res.json();
+  dishes = menu.dishes.map((data) => ({ data, holder: null, fit: null, materials: [], contact: null,
+    labelPts: [], corners: [], fade: 0, offset: 0, error: null }));
+  initBowlLights();
+  buildMenuUi();
+  setActiveModel(activeModel);
+  showDish(0, 0);
+  for (const dish of dishes) { // first dish first, so it appears soonest
+    try { await loadDish(dish); } catch (e) { dish.error = (e && e.message) || String(e); console.error(e); }
+    updateDishInfo();
+  }
+}
+
+async function loadDish(dish) {
+  const d = dish.data;
+  const gltf = await new GLTFLoader().loadAsync(d.model);
   const model = gltf.scene;
   model.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(model);
   const size = box.getSize(new THREE.Vector3());
   const center = box.getCenter(new THREE.Vector3());
-  const s = BOWL_WIDTH_M / Math.max(size.x, size.z);
+  const W = Math.max(size.x, size.z);  // model units per bowl width
+  const s = d.widthM / W;
 
   const contactTex = bakeContactShadow(model, box);
-  const span = Math.max(size.x, size.z) * CONTACT_PAD;
-
   model.position.set(-center.x, -box.min.y, -center.z); // centred, bottom on the paper
   model.traverse((o) => {
     if (o.isMesh) {
       o.frustumCulled = false;
       o.castShadow = true;
       o.receiveShadow = true;
-      bowlMaterials.push(o.material);
+      if (envRT) o.material.envMap = envRT.texture;
+      dish.materials.push(o.material);
     }
   });
   const fit = new THREE.Group();     // model units -> metres
   fit.scale.setScalar(s);
   fit.add(model);
   // soft contact shadow, baked once from the bowl's shape (the bowl doesn't move)
-  bowlContactShadow = new THREE.Mesh(new THREE.PlaneGeometry(span, span),
+  const span = W * CONTACT_PAD;
+  dish.contact = new THREE.Mesh(new THREE.PlaneGeometry(span, span),
     new THREE.MeshBasicMaterial({ color: 0x000000, map: contactTex, transparent: true, depthWrite: false }));
-  bowlContactShadow.rotation.x = -Math.PI / 2;
-  bowlContactShadow.position.y = 0.0006 / s;
-  bowlContactShadow.renderOrder = 2;
-  fit.add(bowlContactShadow);
+  dish.contact.rotation.x = -Math.PI / 2;
+  dish.contact.position.y = 0.0006 / s;
+  dish.contact.renderOrder = 2;
+  fit.add(dish.contact);
 
-  bowlHolder = new THREE.Group();
-  bowlHolder.rotation.x = Math.PI / 2; // model up = out of the paper, front faces the page's bottom edge
-  bowlHolder.add(fit);
-  bowlHolder.visible = false;
-  anchor.add(bowlHolder);
+  // label points: menu.json stores them in bowl widths, origin = bowl centre on the table
+  for (const ing of d.ingredients) {
+    if (Array.isArray(ing.at)) dish.labelPts.push({ name: ing.name, p: new THREE.Vector3(ing.at[0] * W, ing.at[1] * W, ing.at[2] * W) });
+  }
+  // 8 corners of the bowl's box, to find where it is on screen
+  const hx = size.x / 2, hz = size.z / 2;
+  for (const x of [-hx, hx]) for (const y of [0, size.y]) for (const z of [-hz, hz]) dish.corners.push(new THREE.Vector3(x, y, z));
 
-  // Lights, fixed to the table (= the marker), so they stay put as you walk around.
+  dish.holder = new THREE.Group();
+  dish.holder.rotation.x = Math.PI / 2; // model up = out of the paper, front faces the page's bottom edge
+  dish.holder.add(fit);
+  dish.holder.visible = false;
+  dish.fit = fit;
+  anchor.add(dish.holder);
+}
+
+function initBowlLights() {
+  // Lights fixed to the table (= the marker), so they stay put as you walk around.
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   bowlLights = new THREE.Group();
@@ -307,7 +342,211 @@ async function initBowl() {
 
   pmrem = new THREE.PMREMGenerator(renderer);
   pmrem.compileEquirectangularShader();
-  setActiveModel(activeModel);
+}
+
+// ----- carousel -----
+function showDish(index, dir) {
+  if (dishAnim) finishDishAnim();
+  if (dir === 0 || index === dishIndex) { dishIndex = index; }
+  else { dishAnim = { from: dishIndex, to: index, dir, t: 0 }; dishIndex = index; }
+  updateDishInfo(true);
+}
+function changeDish(step) {
+  if (!dishes.length) return;
+  const n = dishes.length;
+  showDish((dishIndex + step + n) % n, step);
+}
+function finishDishAnim() { dishAnim = null; }
+
+// Per frame: slide/fade the dishes and set their opacity (trackOpacity = marker fade).
+function updateDishes(dt, trackOpacity) {
+  let e = 1;
+  if (dishAnim) {
+    dishAnim.t += dt / DISH_ANIM_S;
+    if (dishAnim.t >= 1) finishDishAnim();
+    else e = dishAnim.t * dishAnim.t * (3 - 2 * dishAnim.t); // smoothstep
+  }
+  dishes.forEach((dish, i) => {
+    dish.fade = 0; dish.offset = 0;
+    if (dishAnim && i === dishAnim.from) { dish.fade = 1 - e; dish.offset = -dishAnim.dir * DISH_SLIDE_M * e; }
+    else if (i === dishIndex) { dish.fade = e; dish.offset = dishAnim ? dishAnim.dir * DISH_SLIDE_M * (1 - e) : 0; }
+    if (!dish.holder) return;
+    const a = dish.fade * trackOpacity;
+    dish.holder.visible = activeModel === 'bowl' && a > 0.01;
+    dish.holder.position.x = dish.offset;
+    for (const m of dish.materials) {
+      m.opacity = a;
+      const wantTransparent = a < 0.999;
+      if (m.transparent !== wantTransparent) { m.transparent = wantTransparent; m.needsUpdate = true; }
+    }
+    dish.contact.material.opacity = 0.8 * a;
+  });
+}
+
+// ----- menu UI: dish name + price, dots, Ingredients button, swipes -----
+const menuUi = $('menuUi'), ingBtn = $('ingBtn');
+let labelsOn = false, menuUiShown = false;
+
+function formatPrice(p) {
+  const cur = menu.currency || 'CAD';
+  try { return new Intl.NumberFormat('en-CA', { style: 'currency', currency: cur }).format(p) + ' ' + cur; }
+  catch { return '$' + Number(p).toFixed(2) + ' ' + cur; }
+}
+
+function buildMenuUi() {
+  const dots = $('dishDots');
+  dots.innerHTML = '';
+  dishes.forEach((dish, i) => {
+    const s = document.createElement('span');
+    s.className = 'dot';
+    s.title = dish.data.name;
+    dots.appendChild(s);
+  });
+}
+
+function updateDishInfo(animate = false) {
+  if (!dishes.length) return;
+  const dish = dishes[dishIndex];
+  $('dishName').textContent = dish.data.name;
+  $('dishPrice').textContent = formatPrice(dish.data.price) +
+    (dish.error ? ' - could not load' : dish.holder ? '' : ' - loading…');
+  [...$('dishDots').children].forEach((el, i) => el.classList.toggle('on', i === dishIndex));
+  if (animate) {
+    const info = $('dishInfo');
+    info.classList.remove('swap');
+    void info.offsetWidth; // restart the CSS animation
+    info.classList.add('swap');
+  }
+}
+
+ingBtn.addEventListener('click', () => {
+  labelsOn = !labelsOn;
+  ingBtn.setAttribute('aria-pressed', String(labelsOn));
+});
+
+// Swipes: sideways = change dish. touch-action: pan-y (css) leaves vertical
+// scrolling to Safari, which then cancels the pointer, so scrolls never count.
+let swipe = null;
+window.addEventListener('pointerdown', (e) => {
+  swipe = null;
+  if (!menuUiShown || !e.isPrimary || e.target.closest('button')) return;
+  swipe = { x: e.clientX, y: e.clientY, id: e.pointerId };
+}, { passive: true });
+window.addEventListener('pointerup', (e) => {
+  if (!swipe || e.pointerId !== swipe.id) return;
+  const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
+  swipe = null;
+  if (Math.abs(dx) > 40 && Math.abs(dx) > 1.5 * Math.abs(dy)) changeDish(dx < 0 ? 1 : -1);
+}, { passive: true });
+window.addEventListener('pointercancel', () => { swipe = null; }, { passive: true });
+window.addEventListener('keydown', (e) => { // arrow keys, for testing on a computer
+  if (!menuUiShown) return;
+  if (e.key === 'ArrowLeft') changeDish(-1);
+  if (e.key === 'ArrowRight') changeDish(1);
+});
+
+function updateMenuUi(tracking) {
+  const show = activeModel === 'bowl' && tracking && dishes.length > 0;
+  if (show !== menuUiShown) { menuUiShown = show; menuUi.classList.toggle('show', show); }
+}
+
+// ----- ingredient labels (medical-diagram style) -----
+// Names sit in two columns beside the bowl, with thin lines to the 3D points.
+const labelLayer = $('labels'), labelSvg = $('labelLines');
+const SVG_NS = 'http://www.w3.org/2000/svg';
+let labelItems = [], labelDish = -1, labelsShown = false;
+const tmpV = new THREE.Vector3();
+
+function buildLabels(dish) {
+  labelLayer.querySelectorAll('.label').forEach((el) => el.remove());
+  labelSvg.innerHTML = '';
+  labelItems = dish.labelPts.map((lp) => {
+    const el = document.createElement('div');
+    el.className = 'label';
+    el.textContent = lp.name;
+    labelLayer.appendChild(el);
+    const mk = (tag, cls) => { const n = document.createElementNS(SVG_NS, tag); n.setAttribute('class', cls); labelSvg.appendChild(n); return n; };
+    const shadow = mk('line', 'ln-shadow'), line = mk('line', 'ln'), dot = mk('circle', 'pt');
+    dot.setAttribute('r', '3');
+    return { lp, el, shadow, line, dot, w: 0, h: 0, y: null };
+  });
+  for (const it of labelItems) { it.w = it.el.offsetWidth; it.h = it.el.offsetHeight; }
+  labelDish = dishes.indexOf(dish);
+}
+
+function updateLabels(tracking) {
+  const dish = dishes[dishIndex];
+  const show = labelsOn && menuUiShown && tracking && !dishAnim && dish && dish.holder && dish.labelPts.length > 0;
+  if (show !== labelsShown) { labelsShown = show; labelLayer.classList.toggle('show', show); }
+  if (!show) { labelItems.forEach((it) => { it.y = null; }); return; }
+  if (labelDish !== dishIndex) buildLabels(dish);
+
+  const W = viewW, H = viewH;
+  const toScreen = (v) => {
+    tmpV.copy(v).applyMatrix4(dish.fit.matrixWorld).project(camera3d);
+    return { x: (tmpV.x + 1) / 2 * W, y: (1 - tmpV.y) / 2 * H, behind: tmpV.z > 1 };
+  };
+  // where the bowl is on screen
+  let minX = Infinity, maxX = -Infinity;
+  for (const c of dish.corners) { const s = toScreen(c); minX = Math.min(minX, s.x); maxX = Math.max(maxX, s.x); }
+  const midX = (minX + maxX) / 2;
+  const pts = labelItems.map((it) => ({ it, ...toScreen(it.lp.p) }));
+
+  const margin = 8, gap = 6;
+  const top = margin + (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sat')) || 0) + 4;
+  const bottom = Math.min(H, menuUi.getBoundingClientRect().top) - margin;
+  for (const side of [-1, 1]) {
+    const col = pts.filter((p) => (p.x < midX ? -1 : 1) === side).sort((a, b) => a.y - b.y);
+    if (!col.length) continue;
+    // column x: beside the bowl, but always inside the screen
+    const xs = col.map((p) => {
+      const x = side < 0 ? minX - 18 - p.it.w : maxX + 18;
+      return Math.max(margin, Math.min(W - margin - p.it.w, x));
+    });
+    // stack without overlap, inside [top, bottom]
+    const ys = col.map((p) => p.y - p.it.h / 2);
+    const want = ys.slice();
+    const stack = () => {
+      for (let i = 1; i < ys.length; i++) ys[i] = Math.max(ys[i], ys[i - 1] + col[i - 1].it.h + gap);
+      const last = ys.length - 1;
+      ys[last] = Math.min(ys[last], bottom - col[last].it.h);
+      for (let i = last - 1; i >= 0; i--) ys[i] = Math.min(ys[i], ys[i + 1] - col[i].it.h - gap);
+      ys[0] = Math.max(ys[0], top);
+      for (let i = 1; i < ys.length; i++) ys[i] = Math.max(ys[i], ys[i - 1] + col[i - 1].it.h + gap);
+    };
+    stack();
+    // if the bowl is wide on screen a label can land on top of an ingredient
+    // point: hop just above or below it, then re-stack
+    for (let iter = 0; iter < 4; iter++) {
+      let moved = false;
+      col.forEach((p, i) => {
+        const h = p.it.h, x = xs[i], w = p.it.w;
+        for (const q of pts) {
+          if (q.x < x - 6 || q.x > x + w + 6 || q.y < ys[i] - 6 || q.y > ys[i] + h + 6) continue;
+          const up = q.y - h - 8, down = q.y + 8;
+          ys[i] = Math.abs(up - want[i]) <= Math.abs(down - want[i]) ? up : down;
+          moved = true;
+        }
+      });
+      if (!moved) break;
+      stack();
+    }
+
+    col.forEach((p, i) => {
+      const it = p.it;
+      it.y = it.y === null ? ys[i] : it.y + (ys[i] - it.y) * 0.35; // ease, so labels don't jitter
+      const x = xs[i];
+      it.el.style.transform = `translate(${x.toFixed(1)}px, ${it.y.toFixed(1)}px)`;
+      const lx = side < 0 ? x + it.w : x, ly = it.y + it.h / 2;
+      for (const ln of [it.shadow, it.line]) {
+        ln.setAttribute('x1', lx.toFixed(1)); ln.setAttribute('y1', ly.toFixed(1));
+        ln.setAttribute('x2', p.x.toFixed(1)); ln.setAttribute('y2', p.y.toFixed(1));
+      }
+      it.dot.setAttribute('cx', p.x.toFixed(1)); it.dot.setAttribute('cy', p.y.toFixed(1));
+      const vis = p.behind ? 'hidden' : 'visible';
+      it.el.style.visibility = vis; it.line.style.visibility = it.shadow.style.visibility = it.dot.style.visibility = vis;
+    });
+  }
 }
 
 // Contact shadow: darken the table where the bowl is close to it. Baked on the
@@ -364,8 +603,9 @@ function setActiveModel(kind) {
   activeModel = kind;
   const bowl = kind === 'bowl';
   monsterHolder.visible = shadowBlob.visible = monsterLights.visible = !bowl;
-  if (bowlHolder) bowlHolder.visible = bowlLights.visible = bowlHemi.visible = bowl;
-  $('credit').textContent = bowl ? 'Ramen bowl: generated with TRELLIS.2 (MIT)'
+  if (bowlLights) bowlLights.visible = bowlHemi.visible = bowl;
+  if (!bowl) for (const d of dishes) if (d.holder) d.holder.visible = false;
+  $('credit').textContent = bowl ? 'Dishes: generated with TRELLIS.2 (MIT)'
     : 'Monster: \u201cBlue Demon\u201d by Quaternius (CC0)';
 }
 
@@ -419,7 +659,6 @@ function applyRoomLight(opacity) {
   bowlHemi.intensity = exposure * (envReady ? 0.45 : 1.4);
   bowlHemi.position.set(0, 0, 1).applyQuaternion(anchor.quaternion); // "sky" = up from the table
   bowlShadowCatcher.material.opacity = (0.18 + 0.32 * direct) * opacity;
-  bowlContactShadow.material.opacity = 0.8 * opacity;
 }
 
 // ---------- rough reflections from the camera picture ----------
@@ -445,7 +684,7 @@ function updateEnvFromCamera(now) {
   envCtx.restore();
   envTex.needsUpdate = true;
   const rt = pmrem.fromEquirectangular(envTex);
-  for (const m of bowlMaterials) {
+  for (const m of dishes.flatMap((d) => d.materials)) {
     if (!m.envMap) m.needsUpdate = true;
     m.envMap = rt.texture;
     m.envMapIntensity = 1.0;
@@ -476,7 +715,7 @@ function placeMonster(size) {
 }
 
 function setMonsterOpacity(a) {
-  for (const m of mainMaterials.concat(bowlMaterials)) {
+  for (const m of mainMaterials) {
     const isShadow = m === shadowBlob.material;
     m.opacity = a;
     if (!isShadow) {
@@ -622,12 +861,17 @@ function frame() {
   monsterOpacity += Math.sign(target - monsterOpacity) * Math.min(Math.abs(target - monsterOpacity), dt / 0.3);
   anchor.visible = monsterOpacity > 0.01;
   setMonsterOpacity(monsterOpacity);
-  if (activeModel === 'bowl' && bowlHolder && anchor.visible) {
-    updateEnvFromCamera(now);
-    applyRoomLight(monsterOpacity);
+  if (activeModel === 'bowl' && menu) {
+    updateDishes(dt, monsterOpacity);
+    if (anchor.visible) {
+      updateEnvFromCamera(now);
+      applyRoomLight(monsterOpacity);
+    }
   }
   mainMixer.update(dt);
   renderer.render(scene, camera3d);
+  updateMenuUi(tracking);
+  if (menu) updateLabels(tracking); // after render, so the bowl's 3D position is current
 
   // overlay appears after LOST_AFTER_MS without the marker (also before the first sighting)
   const showLost = !tracking && arRunning;
@@ -658,7 +902,7 @@ function updateDebug(tracking) {
     `Focal      ${videoFocalPx().toFixed(0)} px (FOV ${CAMERA_LONG_SIDE_FOV_DEG} deg)`,
     `Camera     ${track0 ? track0.label : '-'}`,
     `Room light ${room.ready ? `bright ${(room.lum / 0.18).toFixed(2)}, contrast ${room.contrast.toFixed(2)}, colour #${tmpTint.setRGB(room.r, room.g, room.b).multiplyScalar(1 / Math.max(room.r, room.g, room.b, 1e-4)).getHexString()}` : '-'}`,
-    `Bowl       ${bowlHolder ? 'loaded' : bowlError ? 'FAILED: ' + bowlError : 'loading...'}${envReady ? ', reflections on' : ''}`,
+    `Menu       ${menuError ? 'FAILED: ' + menuError : !menu ? 'loading...' : `dish ${dishIndex + 1}/${dishes.length}, loaded ${dishes.filter((d) => d.holder).length}/${dishes.length}${envReady ? ', reflections on' : ''}`}`,
   ].join('\n');
 }
 
@@ -670,7 +914,7 @@ $('debugHit').addEventListener('click', () => {
 });
 
 // ---------- camera start ----------
-let arRunning = false, threeReady = null, bowlError = null;
+let arRunning = false, threeReady = null, menuError = null;
 
 async function startAR(force = false) {
   hideMessage();
@@ -738,8 +982,8 @@ window.addEventListener('scroll', () => hintEl.classList.remove('show'), { passi
   if (!hasWebGL()) return showMessage('webgl');
   if (inAppBrowser) showMessage('inapp');
   threeReady = Promise.all([initThree(), initWorker()]);
-  // the bowl loads in the background; the monster doesn't wait for it
-  threeReady.then(() => initBowl()).catch((e) => { bowlError = (e && e.message) || String(e); console.error(e); });
+  // the food menu loads in the background; the monster doesn't wait for it
+  threeReady.then(() => initMenu()).catch((e) => { menuError = (e && e.message) || String(e); console.error(e); });
   threeReady.then(resetStartButton).catch((e) => showMessage('generic', 'Could not load: ' + (e.message || e)));
   $('startBtn').addEventListener('click', () => startAR());
 })();
