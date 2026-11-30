@@ -124,3 +124,10 @@ Then open http://localhost:8000 in Chrome. (A phone can't use the camera over pl
 
 ## Credits
 See [CREDITS.md](CREDITS.md).
+
+
+## Beating heart (marker ID 3)
+Print `markers/heart.pdf` at 100% / Actual size and lay it flat on a table. A life-size (about 12 cm)
+heart floats above the marker, beats at 70 bpm and turns slowly. Settings (size, hover height, beats
+per minute, squeeze strength, turning speed) are the `HEART_...` lines at the top of `js/app.js`.
+To regenerate the sheet: `.venv/bin/python tools/make_markers.py` (it also rewrites `js/markers-config.js`).

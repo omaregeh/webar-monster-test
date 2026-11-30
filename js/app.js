@@ -6,6 +6,7 @@ import { MARKERS } from './markers-config.js';
 import { estimatePose } from './pose.js';
 import { OneEuroVec } from './oneeuro.js';
 import { createPortal } from './portal.js';
+import { createHeart } from './heart.js';
 
 // ============ EASY-TO-EDIT SETTINGS ============
 // Field of view of the iPhone 16 main ("1x", 26 mm-equivalent) camera, measured
@@ -52,6 +53,15 @@ const MENU_URL = 'menu.json';
 //   azimuthDeg:   which side it comes from. 0 = from the far side (top of the page),
 //                 90 = from the right, 180 = from behind you, 270 = from the left
 const MAIN_LIGHT = { elevationDeg: 55, azimuthDeg: 30 };
+
+// ---- Beating heart: shown ONLY on the heart marker (markers/heart.pdf), sheet FLAT on a table ----
+const HEART_MARKER_ID = 3;         // the 100 mm marker on markers/heart.pdf
+const HEART_URL = 'models/heart.glb';
+const HEART_HEIGHT_M = 0.12;       // real heart size: about 12 cm tall
+const HEART_HOVER_M = 0.05;        // gap between the paper and the bottom of the heart
+const HEART_BPM = 70;              // beats per minute (a resting heart is about 60-80)
+const HEART_BEAT_STRENGTH = 0.07;  // how much it squeezes on each beat (0.07 = 7%)
+const HEART_SPIN_DEG_PER_S = 12;   // slow turn so you see every side (0 = no turning)
 // ===============================================
 
 const $ = (id) => document.getElementById(id);
@@ -153,7 +163,7 @@ function hasWebGL() {
 // ---------- 3D scene ----------
 let renderer, scene, camera3d, anchor, monsterHolder, mainMixer, mainMaterials = [], shadowBlob;
 let lostRenderer, lostScene, lostCamera, lostMixer;
-let monsterLights, activeModel = 'monster', portal = null;
+let monsterLights, activeModel = 'monster', portal = null, heart = null;
 let bowlLights, bowlSun, bowlHemi, bowlShadowCatcher, pmrem;
 let modelHeight = 1, modelBackZ = 0, modelDepth = 1;
 let lastFrameMs = performance.now();
@@ -185,6 +195,12 @@ async function initThree() {
     starCount: PORTAL_STAR_COUNT, depthM: Math.max(2, PORTAL_DEPTH_M) });
   portal.group.visible = false;
   anchor.add(portal.group);
+
+  // beating heart (marker HEART_MARKER_ID), always table mode; its model loads in the background
+  heart = createHeart({ url: HEART_URL, heightM: HEART_HEIGHT_M, hoverM: HEART_HOVER_M,
+    bpm: HEART_BPM, beatStrength: HEART_BEAT_STRENGTH, spinDegPerSec: HEART_SPIN_DEG_PER_S });
+  heart.group.visible = false;
+  anchor.add(heart.group);
 
   monsterHolder = new THREE.Group();
   if (MARKER_MOUNT === 'table') monsterHolder.rotation.x = Math.PI / 2;
@@ -627,10 +643,12 @@ function setActiveModel(kind) {
   const bowl = kind === 'bowl', monster = kind === 'monster';
   monsterHolder.visible = shadowBlob.visible = monsterLights.visible = monster;
   if (portal) portal.group.visible = kind === 'portal';
+  if (heart) heart.group.visible = kind === 'heart';
   if (bowlLights) bowlLights.visible = bowlHemi.visible = bowl;
   if (!bowl) for (const d of dishes) if (d.holder) d.holder.visible = false;
   $('credit').textContent = bowl ? 'Dishes: generated with TRELLIS.2 (MIT)'
-    : monster ? 'Monster: \u201cBlue Demon\u201d by Quaternius (CC0)' : '';
+    : monster ? 'Monster: \u201cBlue Demon\u201d by Quaternius (CC0)'
+    : kind === 'heart' ? 'Heart: \u201cHuman Heart 3d Model\u201d via NIH 3D (CC0)' : '';
 }
 
 // ---------- room light estimate (from the camera picture) ----------
@@ -861,6 +879,8 @@ function onWorkerMessage(e) {
     if (activeModel !== 'bowl') setActiveModel('bowl');
   } else if (m.id === PORTAL_MARKER_ID) {
     if (activeModel !== 'portal') setActiveModel('portal');
+  } else if (m.id === HEART_MARKER_ID) {
+    if (activeModel !== 'heart') setActiveModel('heart');
   } else {
     if (activeModel !== 'monster') setActiveModel('monster');
     placeMonster(size);
@@ -895,6 +915,7 @@ function frame() {
     }
   }
   if (activeModel === 'portal') portal.update(nowMs / 1000, monsterOpacity, renderer.getPixelRatio());
+  if (activeModel === 'heart') heart.update(nowMs / 1000, dt, monsterOpacity);
   mainMixer.update(dt);
   renderer.render(scene, camera3d);
   updateMenuUi(tracking);
@@ -933,6 +954,7 @@ function updateDebug(tracking) {
     `Camera     ${track0 ? track0.label : '-'}`,
     `Room light ${room.ready ? `bright ${(room.lum / 0.18).toFixed(2)}, contrast ${room.contrast.toFixed(2)}, colour #${tmpTint.setRGB(room.r, room.g, room.b).multiplyScalar(1 / Math.max(room.r, room.g, room.b, 1e-4)).getHexString()}` : '-'}`,
     `Portal     ${portal ? `${portal.starCount} stars, ${PORTAL_DIAMETER_M * 100} cm, ${PORTAL_DEPTH_M} m deep` : '-'}`,
+    `Heart      ${!heart ? '-' : heart.error ? 'FAILED: ' + heart.error : heart.ready ? `${heart.triangles} triangles, ${HEART_BPM} bpm` : 'loading...'}`,
     `Menu       ${menuError ? 'FAILED: ' + menuError : !menu ? 'loading...' : `dish ${dishIndex + 1}/${dishes.length}, loaded ${dishes.filter((d) => d.holder).length}/${dishes.length}${envReady ? ', reflections on' : ''}`}`,
   ].join('\n');
 }
@@ -1014,6 +1036,7 @@ window.addEventListener('scroll', () => hintEl.classList.remove('show'), { passi
   if (inAppBrowser) showMessage('inapp');
   threeReady = Promise.all([initThree(), initWorker()]);
   // the food menu loads in the background; the monster doesn't wait for it
+  threeReady.then(() => heart.load(new GLTFLoader())).catch((e) => console.error(e));
   threeReady.then(() => initMenu()).catch((e) => { menuError = (e && e.message) || String(e); console.error(e); });
   threeReady.then(resetStartButton).catch((e) => showMessage('generic', 'Could not load: ' + (e.message || e)));
   $('startBtn').addEventListener('click', () => startAR());

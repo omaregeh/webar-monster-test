@@ -20,5 +20,11 @@ export const MARKERS = [
     "name": "Small",
     "sizeMm": 50.0,
     "bits": "0011001100101101"
+  },
+  {
+    "id": 3,
+    "name": "Heart",
+    "sizeMm": 100.0,
+    "bits": "1001100101000110"
   }
 ];

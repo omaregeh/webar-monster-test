@@ -19,13 +19,23 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SITE_URL = "https://omaregeh.github.io/webar-monster-test/"
 
 # OpenCV DICT_4X4_50. IDs 0,1,2 differ from each other by >= 8 of 16 bits in
-# every rotation, so they can never be confused for one another.
+# every rotation, and ID 3 differs from all of them by >= 7, so with the
+# detector's 1-bad-bit tolerance they can never be confused for one another.
 DICT_NAME = "DICT_4X4_50"
 MARKERS = [
     # id, name, black-square width in mm
     {"id": 0, "name": "Large", "size_mm": 150.0},
     {"id": 1, "name": "Medium", "size_mm": 100.0},
     {"id": 2, "name": "Small", "size_mm": 50.0},
+    # Extra demo sheets get their own PDF (markers.pdf keeps pages 1-3 unchanged).
+    {"id": 3, "name": "Heart", "size_mm": 100.0, "sheet": "heart.pdf",
+     "title": "Beating heart  -  ID 3",
+     "steps": [
+         "Lay this sheet flat on a table.",
+         "1. Open your phone's Camera app and scan the QR code.",
+         "2. Tap Start AR, then tap Allow for the camera.",
+         "3. Point the phone at the black square from about 30-50 cm away.",
+     ]},
 ]
 
 PAGE_W, PAGE_H = letter  # points (612 x 792) = 215.9 x 279.4 mm
@@ -112,11 +122,17 @@ def draw_page(c, m, bits):
     y = info_top - 6 * mm
     c.setFillColorRGB(0, 0, 0)
     c.setFont("Helvetica-Bold", 20)
-    c.drawString(left, y, f"{m['name']} marker  -  ID {m['id']}")
+    c.drawString(left, y, m.get("title", f"{m['name']} marker  -  ID {m['id']}"))
     y -= 8 * mm
     c.setFont("Helvetica", 12)
     c.drawString(left, y, f"Black square: {m['size_mm']:.0f} mm x {m['size_mm']:.0f} mm   (ArUco {DICT_NAME})")
     y -= 10 * mm
+    for i, line in enumerate(m.get("steps", [])):
+        c.setFont("Helvetica-Bold" if i == 0 else "Helvetica", 12)
+        c.drawString(left, y, line)
+        y -= 6.5 * mm
+    if m.get("steps"):
+        y -= 3.5 * mm
     c.setFont("Helvetica-Bold", 12)
     c.drawString(left, y, "Print at 100% / Actual size — do not fit to page")
     y -= 5.5 * mm
@@ -140,8 +156,18 @@ def main():
     config = []
     for m in MARKERS:
         bits = marker_bits(dictionary, m["id"])
-        draw_page(c, m, bits)
-        c.showPage()
+        if m.get("sheet"):
+            own_path = os.path.join(ROOT, "markers", m["sheet"])
+            own = canvas.Canvas(own_path, pagesize=letter)
+            own.setTitle(f"WebAR {m['name']} marker")
+            own.setAuthor("webar-monster-test")
+            draw_page(own, m, bits)
+            own.showPage()
+            own.save()
+            print("wrote", own_path)
+        else:
+            draw_page(c, m, bits)
+            c.showPage()
         # Inner 4x4 data bits as a 16-char string, row-major, 1 = white.
         # This is exactly the format js-aruco2 uses for its dictionaries.
         data = "".join(str(b) for b in bits[1:5, 1:5].flatten())
