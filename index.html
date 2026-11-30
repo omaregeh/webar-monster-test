@@ -36,6 +36,12 @@
     <button id="ingBtn" type="button" aria-pressed="false">Ingredients</button>
   </div>
 
+  <!-- Heart marker: is the sheet lying flat, or on a wall / monitor? -->
+  <div id="mountUi" class="fade" role="group" aria-label="Where is the sheet?">
+    <button type="button" data-mount="table" aria-pressed="true">Table</button>
+    <button type="button" data-mount="wall" aria-pressed="false">Wall</button>
+  </div>
+
   <div id="hint" class="fade">Swipe up for full screen &uarr;</div>
   <div id="credit">Monster: &ldquo;Blue Demon&rdquo; by Quaternius (CC0)</div>
 
@@ -50,7 +56,7 @@
       <p>Print a marker sheet and tape it <b>upright on a wall</b> (text at the bottom). Tap <b>Start AR</b>, then point your camera at the black-and-white square.</p>
       <p>Medium marker (page 2)? Tape it to a wall to open a <b>void portal</b>.</p>
       <p>Small marker (page 3)? Lay it <b>flat on a table</b> for a life-size food menu: swipe left or right to change dish.</p>
-      <p>Heart sheet (heart.pdf)? Lay it <b>flat on a table</b> to see a life-size <b>beating heart</b>.</p>
+      <p>Heart sheet (heart.pdf)? Lay it <b>flat on a table</b>, or tape it to a wall or show it on a monitor, to see a life-size <b>beating heart</b>. Use the <b>Table / Wall</b> button to match.</p>
       <button id="startBtn" class="big" type="button" disabled>Loading&hellip;</button>
       <p class="small">The camera turns on only after you tap.</p>
       <p class="small">Need the markers? <a href="markers/markers.pdf">Download markers.pdf</a> &middot; <a href="markers/heart.pdf">heart.pdf</a><br>

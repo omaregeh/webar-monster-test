@@ -127,7 +127,9 @@ See [CREDITS.md](CREDITS.md).
 
 
 ## Beating heart (marker ID 3)
-Print `markers/heart.pdf` at 100% / Actual size and lay it flat on a table. A life-size (about 12 cm)
-heart floats above the marker, beats at 70 bpm and turns slowly. Settings (size, hover height, beats
-per minute, squeeze strength, turning speed) are the `HEART_...` lines at the top of `js/app.js`.
+Print `markers/heart.pdf` at 100% / Actual size. A life-size (about 12 cm) heart beats at 70 bpm and
+turns slowly. Use the **Table / Wall** button (bottom right) to match where the sheet is: Table = sheet
+flat, heart floats above it; Wall = sheet on a wall or monitor, heart floats upright in front of it with
+its back to the wall. The phone remembers the last choice. Settings (size, hover height, wall gap,
+default mode, beats per minute, squeeze strength, turning speed) are the `HEART_...` lines at the top of `js/app.js`.
 To regenerate the sheet: `.venv/bin/python tools/make_markers.py` (it also rewrites `js/markers-config.js`).

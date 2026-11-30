@@ -31,10 +31,11 @@ MARKERS = [
     {"id": 3, "name": "Heart", "size_mm": 100.0, "sheet": "heart.pdf",
      "title": "Beating heart  -  ID 3",
      "steps": [
-         "Lay this sheet flat on a table.",
+         "Lay this sheet flat on a table, or tape it to a wall.",
          "1. Open your phone's Camera app and scan the QR code.",
          "2. Tap Start AR, then tap Allow for the camera.",
          "3. Point the phone at the black square from about 30-50 cm away.",
+         "4. Tap Table or Wall (bottom right) to match where the sheet is.",
      ]},
 ]
 

@@ -54,11 +54,15 @@ const MENU_URL = 'menu.json';
 //                 90 = from the right, 180 = from behind you, 270 = from the left
 const MAIN_LIGHT = { elevationDeg: 55, azimuthDeg: 30 };
 
-// ---- Beating heart: shown ONLY on the heart marker (markers/heart.pdf), sheet FLAT on a table ----
+// ---- Beating heart: shown ONLY on the heart marker (markers/heart.pdf) ----
+// A Table / Wall button switches between the sheet lying flat (heart floats above it)
+// and the sheet on a wall or monitor (heart floats in front of it, upright).
 const HEART_MARKER_ID = 3;         // the 100 mm marker on markers/heart.pdf
 const HEART_URL = 'models/heart.glb';
 const HEART_HEIGHT_M = 0.12;       // real heart size: about 12 cm tall
-const HEART_HOVER_M = 0.05;        // gap between the paper and the bottom of the heart
+const HEART_HOVER_M = 0.05;        // table: gap between the paper and the bottom of the heart
+const HEART_WALL_GAP_M = 0.03;     // wall: gap between the wall and the back of the heart
+const HEART_DEFAULT_MOUNT = 'table'; // what the button starts on ('table' or 'wall'); the phone remembers the last choice
 const HEART_BPM = 70;              // beats per minute (a resting heart is about 60-80)
 const HEART_BEAT_STRENGTH = 0.07;  // how much it squeezes on each beat (0.07 = 7%)
 const HEART_SPIN_DEG_PER_S = 12;   // slow turn so you see every side (0 = no turning)
@@ -198,7 +202,7 @@ async function initThree() {
 
   // beating heart (marker HEART_MARKER_ID), always table mode; its model loads in the background
   heart = createHeart({ url: HEART_URL, heightM: HEART_HEIGHT_M, hoverM: HEART_HOVER_M,
-    bpm: HEART_BPM, beatStrength: HEART_BEAT_STRENGTH, spinDegPerSec: HEART_SPIN_DEG_PER_S });
+    wallGapM: HEART_WALL_GAP_M, mount: loadHeartMount(), bpm: HEART_BPM, beatStrength: HEART_BEAT_STRENGTH, spinDegPerSec: HEART_SPIN_DEG_PER_S });
   heart.group.visible = false;
   anchor.add(heart.group);
 
@@ -483,6 +487,28 @@ window.addEventListener('keydown', (e) => { // arrow keys, for testing on a comp
   if (e.key === 'ArrowLeft') changeDish(-1);
   if (e.key === 'ArrowRight') changeDish(1);
 });
+
+// ----- heart Table / Wall button -----
+const mountUi = $('mountUi');
+let mountUiShown = false;
+function loadHeartMount() {
+  try { const m = localStorage.getItem('heartMount'); if (m === 'table' || m === 'wall') return m; } catch { /* private mode */ }
+  return HEART_DEFAULT_MOUNT;
+}
+function showHeartMount() {
+  for (const b of mountUi.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.mount === heart.mount));
+}
+mountUi.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-mount]');
+  if (!b || !heart) return;
+  heart.setMount(b.dataset.mount);
+  try { localStorage.setItem('heartMount', heart.mount); } catch { /* private mode */ }
+  showHeartMount();
+});
+function updateMountUi() {
+  const show = activeModel === 'heart' && arRunning;
+  if (show !== mountUiShown) { mountUiShown = show; mountUi.classList.toggle('show', show); if (show) showHeartMount(); }
+}
 
 function updateMenuUi(tracking) {
   const show = activeModel === 'bowl' && tracking && dishes.length > 0;
@@ -919,6 +945,7 @@ function frame() {
   mainMixer.update(dt);
   renderer.render(scene, camera3d);
   updateMenuUi(tracking);
+  updateMountUi();
   if (menu) updateLabels(tracking); // after render, so the bowl's 3D position is current
 
   // overlay appears after LOST_AFTER_MS without the marker (also before the first sighting)
@@ -954,7 +981,7 @@ function updateDebug(tracking) {
     `Camera     ${track0 ? track0.label : '-'}`,
     `Room light ${room.ready ? `bright ${(room.lum / 0.18).toFixed(2)}, contrast ${room.contrast.toFixed(2)}, colour #${tmpTint.setRGB(room.r, room.g, room.b).multiplyScalar(1 / Math.max(room.r, room.g, room.b, 1e-4)).getHexString()}` : '-'}`,
     `Portal     ${portal ? `${portal.starCount} stars, ${PORTAL_DIAMETER_M * 100} cm, ${PORTAL_DEPTH_M} m deep` : '-'}`,
-    `Heart      ${!heart ? '-' : heart.error ? 'FAILED: ' + heart.error : heart.ready ? `${heart.triangles} triangles, ${HEART_BPM} bpm` : 'loading...'}`,
+    `Heart      ${!heart ? '-' : heart.error ? 'FAILED: ' + heart.error : heart.ready ? `${heart.triangles} triangles, ${HEART_BPM} bpm, ${heart.mount} mode` : 'loading...'}`,
     `Menu       ${menuError ? 'FAILED: ' + menuError : !menu ? 'loading...' : `dish ${dishIndex + 1}/${dishes.length}, loaded ${dishes.filter((d) => d.holder).length}/${dishes.length}${envReady ? ', reflections on' : ''}`}`,
   ].join('\n');
 }

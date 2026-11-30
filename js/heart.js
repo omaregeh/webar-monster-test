@@ -1,4 +1,8 @@
-// Beating heart: shown on the heart marker, with the sheet lying FLAT on a table.
+// Beating heart on the heart marker. Two ways to show it (the Table / Wall button):
+//   table: sheet lying flat - the heart floats ABOVE the paper, upright.
+//   wall:  sheet taped to a wall or shown on a monitor - the heart floats IN FRONT
+//          of it, upright (top of the heart = top of the page), its back to the wall.
+// Switching swings the heart smoothly between the two.
 //
 // The heart model has no animation of its own, so the heartbeat is made here in
 // code: every beat is a strong "lub" squeeze followed by a softer "dub", then a
@@ -7,13 +11,18 @@
 // side, and casts a soft shadow on the paper that pulses with each beat.
 import * as THREE from 'three';
 
-export function createHeart({ url, heightM, hoverM, bpm, beatStrength, spinDegPerSec }) {
-  // group = the marker (table mode): +X right, +Y top of the page, +Z up out of the table
+export function createHeart({ url, heightM, hoverM, wallGapM, bpm, beatStrength, spinDegPerSec, mount = 'table' }) {
+  // group = the marker: +X right, +Y top of the page, +Z out of the paper
   const group = new THREE.Group();
-  const upright = new THREE.Group();   // model space is Y-up: turn it so Y = up out of the table
-  upright.rotation.x = Math.PI / 2;
-  group.add(upright);
-  const float = new THREE.Group();     // hover height + gentle bob
+  const place = new THREE.Group();     // where the heart's centre sits relative to the paper
+  group.add(place);
+  const upright = new THREE.Group();   // model space is Y-up: table = Y out of the paper, wall = Y up the page
+  place.add(upright);
+  const Q_TABLE = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
+  const Q_WALL = new THREE.Quaternion();
+  const targetPos = new THREE.Vector3();
+  let radiusM = heightM * 0.4;         // how far the heart sticks out sideways (set when it loads)
+  const float = new THREE.Group();     // gentle bob
   upright.add(float);
   const spin = new THREE.Group();      // slow turn
   float.add(spin);
@@ -71,7 +80,8 @@ export function createHeart({ url, heightM, hoverM, bpm, beatStrength, spinDegPe
       fit.scale.setScalar(heightM / Math.max(1e-6, size.y));
       fit.add(model);
       beat.add(fit);
-      float.position.y = hoverM + heightM / 2;
+      radiusM = (Math.max(size.x, size.z) / 2) * (heightM / Math.max(1e-6, size.y));
+      setMount(mount, true);
       if (gltf.animations && gltf.animations.length) {
         mixer = new THREE.AnimationMixer(model);
         for (const clip of gltf.animations) mixer.clipAction(clip).play();
@@ -89,6 +99,15 @@ export function createHeart({ url, heightM, hoverM, bpm, beatStrength, spinDegPe
     return bump(phase, 0.06, 0.035) + 0.6 * bump(phase, 0.24, 0.04);
   }
 
+  // 'table' or 'wall'. instant = jump there without the swing animation.
+  function setMount(m, instant = false) {
+    mount = m === 'wall' ? 'wall' : 'table';
+    if (mount === 'table') targetPos.set(0, 0, hoverM + heightM / 2);
+    else targetPos.set(0, 0, wallGapM + radiusM); // centred on the marker, back just off the wall
+    if (instant) { place.position.copy(targetPos); upright.quaternion.copy(mount === 'table' ? Q_TABLE : Q_WALL); }
+  }
+  setMount(mount, true);
+
   // opacity: 0..1 fade from marker tracking
   function update(tSec, dt, opacity) {
     shadowMat.opacity = opacity;
@@ -99,8 +118,15 @@ export function createHeart({ url, heightM, hoverM, bpm, beatStrength, spinDegPe
     const s = 1 - beatStrength * b;
     beat.scale.set(s, 1 - beatStrength * 0.7 * b, s);
     spin.rotation.y += THREE.MathUtils.degToRad(spinDegPerSec) * dt;
-    float.position.y = hoverM + heightM / 2 + Math.sin(tSec * 0.9) * heightM * 0.03;
-    shadow.scale.set(heightM * (0.9 - 0.1 * b), heightM * (0.9 - 0.1 * b), 1);
+    float.position.y = Math.sin(tSec * 0.9) * heightM * 0.03;
+    // swing towards the chosen mount (about half a second)
+    const k = 1 - Math.exp(-dt * 8);
+    place.position.lerp(targetPos, k);
+    upright.quaternion.slerp(mount === 'table' ? Q_TABLE : Q_WALL, k);
+    // shadow on the paper: under the heart (table) or behind it on the wall (fainter, wider)
+    const sh = (mount === 'table' ? heightM * 0.9 : heightM * 1.0) * (1 - 0.1 * b);
+    shadow.scale.set(sh, sh, 1);
+    shadowMat.opacity = opacity * (mount === 'table' ? 1 : 0.6);
     if (mixer) mixer.update(dt);
     for (const m of materials) {
       m.opacity = opacity;
@@ -110,7 +136,8 @@ export function createHeart({ url, heightM, hoverM, bpm, beatStrength, spinDegPe
   }
 
   return {
-    group, load, update,
+    group, load, update, setMount,
+    get mount() { return mount; },
     get ready() { return ready; },
     get error() { return error; },
     get triangles() { return Math.round(triangles); },
