@@ -143,3 +143,14 @@ for upper teeth tap it in the round **mirror** view (bottom left), which shows t
 real dental mirror. Wrong answers flash red and the right tooth flashes green. Settings are the `PATIENT_...`
 and `QUIZ_...` lines at the top of `js/app.js`; the model logic is in `js/patient.js`.
 The model is a draft and has not been checked by dental faculty.
+
+
+## Dental card quiz (`cards.html`, four cards A-D)
+Print `markers/quiz-cards.pdf` at 100% / Actual size (four 60 mm cards, ArUco IDs 5, 14, 21, 31) and spread
+the cards on a table. The QR code on the sheet opens `cards.html`. Each question ("Which card shows tooth 36?",
+or by name, "...the lower left first molar") puts a dental arch on every card with one tooth in orange; each
+option is only visible while the phone points at its card. Choose by holding the centre circle on a card
+(about 1.5 s) or by tapping it. Distractors are deliberately confusable (same tooth on the other side, a
+neighbour). Questions are spoken (🔊 mutes). The end screen shows the score and how many times the student
+left the page. The arches come from `models/patient.glb` (teeth only). Code: `js/cards.js`; sheet:
+`tools/make_quiz_cards.py` (also writes `js/cards-config.js`).

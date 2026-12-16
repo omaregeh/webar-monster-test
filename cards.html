@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#16121f">
+  <meta name="color-scheme" content="dark">
+  <title>Dental card quiz</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%A6%B7%3C/text%3E%3C/svg%3E">
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+  </script>
+  <style>
+    :root { --sat: env(safe-area-inset-top, 0px); --sab: env(safe-area-inset-bottom, 0px); }
+    html, body { margin: 0; background: #000; color: #fff; font-family: -apple-system, system-ui, sans-serif; }
+    body { min-height: 115dvh; } /* a little taller than the screen: scroll down to shrink Safari's bars */
+    #stage { position: fixed; inset: 0; height: 100dvh; overflow: hidden; background: #000; }
+    #video, #gl { position: absolute; inset: 0; width: 100%; height: 100%; }
+    #video { object-fit: cover; }
+    #gl { pointer-events: none; }
+    .fade { opacity: 0; transition: opacity .3s ease; pointer-events: none; }
+    .fade.show { opacity: 1; }
+    #panel { position: fixed; left: 12px; right: 12px; top: calc(12px + var(--sat)); z-index: 5; text-align: center;
+      padding: 10px 14px; border-radius: 14px; background: rgba(10,10,14,.72); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      transition: background .2s ease, box-shadow .2s ease; }
+    #panel.right { background: rgba(22,163,74,.92); box-shadow: 0 0 24px rgba(34,255,102,.8); }
+    #panel.wrong { background: rgba(220,38,38,.92); box-shadow: 0 0 24px rgba(255,32,32,.8); }
+    #q { font-size: 21px; font-weight: 700; line-height: 1.25; }
+    #info { font-size: 14px; opacity: .85; margin-top: 4px; }
+    #draft { font-size: 11px; opacity: .6; margin-top: 3px; }
+    #hint { position: fixed; left: 0; right: 0; bottom: calc(90px + var(--sab)); text-align: center; z-index: 5;
+      font-size: 16px; text-shadow: 0 1px 3px #000; }
+    #aim { position: fixed; left: 50%; top: 50%; width: 76px; height: 76px; margin: -38px 0 0 -38px; z-index: 4; }
+    #aim circle { fill: none; stroke-width: 6; }
+    #btns { position: fixed; right: 14px; bottom: calc(26px + var(--sab)); z-index: 6; display: flex; gap: 6px; }
+    button { appearance: none; -webkit-appearance: none; font: inherit; font-size: 16px; font-weight: 700; color: #fff;
+      background: rgba(10,10,14,.62); border: 2px solid rgba(255,255,255,.85); border-radius: 999px; padding: 9px 16px; }
+    button:active { transform: scale(.94); }
+    #btns button[aria-pressed="true"] { background: #ffb020; color: #1d1400; }
+    #btns.show button { pointer-events: auto; }
+    #done { position: fixed; left: 50%; top: 45%; transform: translate(-50%,-50%); z-index: 8; text-align: center;
+      background: rgba(10,10,14,.88); border-radius: 18px; padding: 18px 26px; min-width: 220px; }
+    #done.show, #done.show button { pointer-events: auto; }
+    #score { font-size: 40px; font-weight: 800; margin: 4px 0 6px; }
+    #left { font-size: 13px; opacity: .8; margin-bottom: 12px; }
+    #again { background: #22c55e; border-color: #22c55e; color: #04260f; }
+    #start { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 14px; padding: 24px; text-align: center; background: #16121f; }
+    #start h1 { margin: 0; font-size: 26px; }
+    #start p { margin: 0; max-width: 420px; line-height: 1.45; color: #ddd; }
+    #startBtn { background: #22c55e; border-color: #22c55e; color: #04260f; font-size: 19px; padding: 14px 30px; }
+    #start .small { font-size: 13px; color: #aaa; }
+    #start a { color: #9fd; }
+  </style>
+</head>
+<body>
+  <div id="stage" aria-hidden="true">
+    <video id="video" playsinline muted autoplay disablepictureinpicture></video>
+    <canvas id="gl"></canvas>
+  </div>
+
+  <div id="panel" class="fade"><div id="q"></div><div id="info"></div><div id="draft">Draft model — not yet checked by dental faculty</div></div>
+  <svg id="aim" class="fade" viewBox="0 0 76 76">
+    <circle cx="38" cy="38" r="32" stroke="rgba(255,255,255,.6)"></circle>
+    <circle id="aimFill" cx="38" cy="38" r="32" stroke="#ffb020" stroke-dasharray="201" stroke-dashoffset="201" transform="rotate(-90 38 38)"></circle>
+  </svg>
+  <div id="hint" class="fade"></div>
+  <div id="btns" class="fade"><button id="voiceBtn" type="button" aria-pressed="true">🔊</button></div>
+  <div id="done" class="fade"><div>Your score</div><div id="score"></div><div id="left"></div><button id="again" type="button">Play again</button></div>
+
+  <div id="start">
+    <h1>Dental card quiz</h1>
+    <p>Spread the four cards (A–D) on a table. Each card shows a dental arch with one tooth marked in orange.</p>
+    <p>Answer by holding the circle on a card for a moment, or by tapping the card. <b>R</b> and <b>L</b> mark the patient's right and left.</p>
+    <button id="startBtn" type="button" disabled>Loading…</button>
+    <p class="small">Need the cards? <a href="markers/quiz-cards.pdf">quiz-cards.pdf</a> (print at Actual size)</p>
+    <p class="small" id="startMsg"></p>
+  </div>
+
+  <script type="module" src="js/cards.js"></script>
+</body>
+</html>
