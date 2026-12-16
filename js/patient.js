@@ -42,6 +42,8 @@ export function createPatient({ url }) {
         if (!o.isMesh) return;
         o.material = o.material.clone();
         o.material.userData.baseEmissive = o.material.emissive ? o.material.emissive.clone() : null;
+        o.material.userData.baseColor = o.material.color ? o.material.color.clone() : null;
+        o.material.userData.baseEI = o.material.emissiveIntensity;
         materials.push(o.material);
         o.frustumCulled = false;
         triangles += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
@@ -109,14 +111,37 @@ export function createPatient({ url }) {
     group.add(mirrorCam); // follows the marker
   }
 
-  // ---- highlights ----
-  const flashes = new Map(); // mesh -> {color, until}
+  // ---- highlights: the tooth itself turns bright, plus a glowing shell around it ----
+  const flashes = new Map(); // mesh -> {color, until, shell}
   function flash(obj, color, ms) {
     if (!obj) return;
-    const f = { color: new THREE.Color(color), until: performance.now() + ms };
-    obj.traverse((m) => { if (m.isMesh) flashes.set(m, f); });
+    const col = new THREE.Color(color), until = performance.now() + ms;
+    obj.traverse((m) => {
+      if (!m.isMesh || m.userData.isShell) return;
+      const old = flashes.get(m);
+      if (old && old.shell) old.shell.removeFromParent();
+      // glow shell: a slightly larger copy drawn inside-out, additive, so it shows as a halo
+      if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+      const c = m.geometry.boundingBox.getCenter(new THREE.Vector3());
+      const k = 1.15;   // solid outline around the tooth (a highlight, not a glow)
+      const shell = new THREE.Mesh(m.geometry, new THREE.MeshBasicMaterial({
+        color: col.clone().multiplyScalar(0.55), side: THREE.BackSide, transparent: true, opacity: 1 }));
+      shell.userData.isShell = true;
+      shell.scale.setScalar(k);
+      shell.position.copy(c).multiplyScalar(1 - k);
+      shell.layers.mask = m.layers.mask;
+      shell.renderOrder = 10;
+      m.add(shell);
+      flashes.set(m, { color: col, until, shell });
+    });
   }
-  function clearFlashes() { flashes.clear(); }
+  function clearFlashes() { for (const f of flashes.values()) f.shell && f.shell.removeFromParent(); flashes.clear(); restoreAll(); }
+  function restore(mat) {
+    if (mat.userData.baseEmissive) mat.emissive.copy(mat.userData.baseEmissive);
+    if (mat.userData.baseColor) mat.color.copy(mat.userData.baseColor);
+    if (mat.userData.baseEI !== undefined) mat.emissiveIntensity = mat.userData.baseEI;
+  }
+  function restoreAll() { for (const m of pickables) restore(m.material); }
 
   function update(tSec, opacity) {
     const now = performance.now();
@@ -125,17 +150,16 @@ export function createPatient({ url }) {
       const want = opacity < 0.999;
       if (m.transparent !== want) { m.transparent = want; m.needsUpdate = true; }
     }
-    for (const mesh of pickables) {
+    for (const [mesh, f] of flashes) {
       const mat = mesh.material;
-      if (!mat.emissive) continue;
-      const f = flashes.get(mesh);
-      if (f && now < f.until) {
-        const pulse = 0.75 + 0.25 * Math.sin(now / 90);
-        mat.emissive.copy(f.color).multiplyScalar(pulse);
-      } else {
-        if (f) flashes.delete(mesh);
-        if (mat.userData.baseEmissive) mat.emissive.copy(mat.userData.baseEmissive);
+      if (now >= f.until) {
+        f.shell.removeFromParent(); flashes.delete(mesh); restore(mat);
+        continue;
       }
+      // solid, bright fill: lit colour plus strong self-light so it reads clearly in any lighting
+      if (mat.color) mat.color.copy(f.color);
+      if (mat.emissive) { mat.emissive.copy(f.color); mat.emissiveIntensity = 0.9; }
+      f.shell.material.opacity = opacity;
     }
   }
 
@@ -145,7 +169,7 @@ export function createPatient({ url }) {
     if (!ready) return null;
     ray.setFromCamera(ndc, cam);
     ray.layers.set(mirror ? MIRROR_LAYER : 0);
-    const hits = ray.intersectObjects(pickables, false);
+    const hits = ray.intersectObjects(pickables, false).filter((h) => !h.object.userData.isShell);
     if (!hits.length) return null;
     const part = hits[0].object.userData.part;
     return { part, tooth: TOOTH.test(part) ? part : null, mesh: hits[0].object.userData.partNode || hits[0].object };

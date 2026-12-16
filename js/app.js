@@ -540,12 +540,14 @@ function answer(hit) {
   quiz.lockUntil = now + (right ? 1200 : 2400);
   if (right) {
     quiz.score++;
-    patient.flash(hit.mesh, 0x22c55e, 1200);
+    patient.flash(hit.mesh, 0x16e05a, 1200);
+    flashPanel('right', 1200);
     quizQ.innerHTML = `✓ Correct — tooth <b>${quiz.target}</b>`;
     say('Correct');
   } else {
-    patient.flash(hit.mesh, 0xef4444, 2400);
-    patient.flash(patient.tooth(quiz.target), 0x22c55e, 2400);
+    patient.flash(hit.mesh, 0xff1a1a, 2400);
+    patient.flash(patient.tooth(quiz.target), 0x16e05a, 2400);
+    flashPanel('wrong', 2400);
     quizQ.innerHTML = `✗ That was <b>${hit.tooth}</b>. Tooth <b>${quiz.target}</b> is in green (${toothWords(quiz.target)})`;
     say(`That was ${hit.tooth[0]} ${hit.tooth[1]}`);
   }
@@ -553,6 +555,13 @@ function answer(hit) {
     quiz.i++;
     if (quiz.i >= quiz.order.length) finishQuiz(); else ask();
   }, right ? 1200 : 2400);
+}
+function flashPanel(kind, ms) {
+  quizUi.classList.remove('right', 'wrong');
+  void quizUi.offsetWidth;
+  quizUi.classList.add(kind);
+  clearTimeout(flashPanel.t);
+  flashPanel.t = setTimeout(() => quizUi.classList.remove(kind), ms);
 }
 function finishQuiz() {
   quiz.state = 'done';
