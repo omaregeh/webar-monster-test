@@ -27,6 +27,11 @@ quantized; PBR materials kept).
 - Shrunk for phones by `tools/shrink_model.mjs`: 149,992 → 25,495 triangles, 3.99 → 0.63 MB (`models/heart.glb`).
   The model has no animation; the heartbeat ("lub-dub", 70 bpm) is made in code by `js/heart.js`.
 
+## Dental patient (marker ID 6, markers/patient.pdf)
+- **Model:** `models/patient.glb`, made by the project owner with OpenAI's GPT-6 Astra in Blender 4.5 (draft v2).
+  42 named parts: skin, lips, oral mucosa, gums, palates, maxilla, mandible, tongue and 32 teeth named by FDI number.
+- **Status:** draft for testing. Tooth positions and shapes have NOT yet been checked by dental faculty.
+
 ## Libraries (copied into `vendor/`, no CDN)
 - **three.js 0.186.1** — MIT License — https://github.com/mrdoob/three.js — `vendor/three/LICENSE`
 - **js-aruco2 2.0.0** (Damiano Falcioni, based on js-aruco by Juan Mellado) — MIT License —

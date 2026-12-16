@@ -19,7 +19,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SITE_URL = "https://omaregeh.github.io/webar-monster-test/"
 
 # OpenCV DICT_4X4_50. IDs 0,1,2 differ from each other by >= 8 of 16 bits in
-# every rotation, and ID 3 differs from all of them by >= 7, so with the
+# every rotation, ID 3 differs from all of them by >= 7, and ID 6 by >= 6, so with the
 # detector's 1-bad-bit tolerance they can never be confused for one another.
 DICT_NAME = "DICT_4X4_50"
 MARKERS = [
@@ -36,6 +36,15 @@ MARKERS = [
          "2. Tap Start AR, then tap Allow for the camera.",
          "3. Point the phone at the black square from about 30-50 cm away.",
          "4. Tap Table or Wall (bottom right) to match where the sheet is.",
+     ]},
+    {"id": 6, "name": "Patient", "size_mm": 100.0, "sheet": "patient.pdf",
+     "title": "Dental patient quiz  -  ID 6",
+     "steps": [
+         "Lay this sheet flat. Stand at THIS edge (behind the patient's head).",
+         "1. Open your phone's Camera app and scan the QR code.",
+         "2. Tap Start AR, then tap Allow for the camera.",
+         "3. Look down at the black square from about 40-60 cm away.",
+         "4. Tap the tooth it asks for. Upper teeth: tap them in the mirror.",
      ]},
 ]
 

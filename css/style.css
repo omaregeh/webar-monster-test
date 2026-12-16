@@ -331,3 +331,43 @@ button.link {
   color: #1d1400;
   box-shadow: inset 0 3px 7px rgba(0, 0, 0, 0.35);
 }
+
+/* Dental patient quiz */
+#quizUi {
+  position: fixed; left: calc(12px + var(--sal)); right: calc(12px + var(--sar)); top: calc(12px + var(--sat, env(safe-area-inset-top)));
+  z-index: 6; text-align: center; padding: 10px 14px; border-radius: 14px;
+  background: rgba(10, 10, 14, 0.7); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); color: #fff;
+}
+#quizQ { font-size: 22px; font-weight: 700; line-height: 1.25; }
+#quizInfo { font-size: 14px; opacity: 0.85; margin-top: 4px; }
+#quizDraft { font-size: 11px; opacity: 0.6; margin-top: 4px; }
+#mirrorWrap {
+  position: fixed; left: calc(12px + var(--sal)); bottom: calc(34px + var(--sab)); z-index: 6;
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+}
+#mirrorWrap.show { pointer-events: auto; }
+#mirror {
+  width: 150px; height: 150px; border-radius: 50%; display: block;
+  transform: scaleX(-1);            /* a mirror shows things reversed */
+  border: 4px solid #d9dde3; box-shadow: 0 6px 16px rgba(0,0,0,.45), inset 0 0 18px rgba(0,0,0,.5);
+}
+#mirrorWrap span { font-size: 12px; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.8); }
+#quizBtns {
+  position: fixed; right: max(14px, env(safe-area-inset-right)); bottom: calc(max(14px, env(safe-area-inset-bottom)) + 26px);
+  z-index: 6; display: flex; gap: 6px;
+}
+#quizBtns button, #againBtn {
+  appearance: none; -webkit-appearance: none; font: inherit; font-size: 16px; font-weight: 700;
+  color: #fff; background: rgba(10,10,14,.62); border: 2px solid rgba(255,255,255,.85); border-radius: 999px; padding: 9px 16px;
+  transition: transform .08s ease, background .15s ease, color .15s ease;
+}
+#quizBtns.show button { pointer-events: auto; }
+#quizBtns button:active, #againBtn:active { transform: scale(0.94); }
+#quizBtns button[aria-pressed="true"] { background: #ffb020; color: #1d1400; box-shadow: inset 0 3px 7px rgba(0,0,0,.35); }
+#quizDone {
+  position: fixed; left: 50%; top: 45%; transform: translate(-50%, -50%); z-index: 8; text-align: center;
+  background: rgba(10,10,14,.85); color: #fff; border-radius: 18px; padding: 18px 26px; font-size: 16px;
+}
+#quizDone.show, #quizDone.show button { pointer-events: auto; }
+#quizScore { font-size: 40px; font-weight: 800; margin: 4px 0 12px; }
+#againBtn { background: #22c55e; border-color: #22c55e; color: #04260f; }

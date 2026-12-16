@@ -42,6 +42,15 @@
     <button type="button" data-mount="wall" aria-pressed="false">Wall</button>
   </div>
 
+  <!-- Dental patient quiz (patient marker) -->
+  <div id="quizUi" class="fade"><div id="quizQ"></div><div id="quizInfo"></div><div id="quizDraft">Draft model — not yet checked by dental faculty</div></div>
+  <div id="mirrorWrap" class="fade"><canvas id="mirror" width="300" height="300"></canvas><span>Mirror · upper teeth</span></div>
+  <div id="quizBtns" class="fade">
+    <button type="button" id="mirrorBtn" aria-pressed="true">Mirror</button>
+    <button type="button" id="voiceBtn" aria-pressed="true">🔊</button>
+  </div>
+  <div id="quizDone" class="fade"><div>Your score</div><div id="quizScore"></div><button type="button" id="againBtn">Play again</button></div>
+
   <div id="hint" class="fade">Swipe up for full screen &uarr;</div>
   <div id="credit">Monster: &ldquo;Blue Demon&rdquo; by Quaternius (CC0)</div>
 
@@ -57,9 +66,10 @@
       <p>Medium marker (page 2)? Tape it to a wall to open a <b>void portal</b>.</p>
       <p>Small marker (page 3)? Lay it <b>flat on a table</b> for a life-size food menu: swipe left or right to change dish.</p>
       <p>Heart sheet (heart.pdf)? Lay it <b>flat on a table</b>, or tape it to a wall or show it on a monitor, to see a life-size <b>beating heart</b>. Use the <b>Table / Wall</b> button to match.</p>
+      <p>Patient sheet (patient.pdf)? Lay it <b>flat</b> and stand at its text edge, behind the head, for a <b>dental tooth quiz</b>.</p>
       <button id="startBtn" class="big" type="button" disabled>Loading&hellip;</button>
       <p class="small">The camera turns on only after you tap.</p>
-      <p class="small">Need the markers? <a href="markers/markers.pdf">Download markers.pdf</a> &middot; <a href="markers/heart.pdf">heart.pdf</a><br>
+      <p class="small">Need the markers? <a href="markers/markers.pdf">Download markers.pdf</a> &middot; <a href="markers/heart.pdf">heart.pdf</a> &middot; <a href="markers/patient.pdf">patient.pdf</a><br>
         (print at 100% / Actual size).</p>
     </div>
   </section>

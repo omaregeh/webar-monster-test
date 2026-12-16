@@ -7,6 +7,7 @@ import { estimatePose } from './pose.js';
 import { OneEuroVec } from './oneeuro.js';
 import { createPortal } from './portal.js';
 import { createHeart } from './heart.js';
+import { createPatient } from './patient.js';
 
 // ============ EASY-TO-EDIT SETTINGS ============
 // Field of view of the iPhone 16 main ("1x", 26 mm-equivalent) camera, measured
@@ -66,6 +67,14 @@ const HEART_DEFAULT_MOUNT = 'table'; // what the button starts on ('table' or 'w
 const HEART_BPM = 70;              // beats per minute (a resting heart is about 60-80)
 const HEART_BEAT_STRENGTH = 0.07;  // how much it squeezes on each beat (0.07 = 7%)
 const HEART_SPIN_DEG_PER_S = 12;   // slow turn so you see every side (0 = no turning)
+
+// ---- Dental patient quiz: shown ONLY on the patient marker (markers/patient.pdf), sheet FLAT ----
+// A life-size head lies back on the sheet, mouth open. Stand at the sheet's text edge
+// (behind the head, like a dentist at 12 o'clock). The quiz says "Tap tooth 36" (FDI numbers).
+const PATIENT_MARKER_ID = 6;       // the 100 mm marker on markers/patient.pdf
+const PATIENT_URL = 'models/patient.glb';
+const QUIZ_LENGTH = 10;            // questions per round
+const QUIZ_SPEAK = true;           // read each question out loud (can be muted with the 🔊 button)
 // ===============================================
 
 const $ = (id) => document.getElementById(id);
@@ -167,7 +176,7 @@ function hasWebGL() {
 // ---------- 3D scene ----------
 let renderer, scene, camera3d, anchor, monsterHolder, mainMixer, mainMaterials = [], shadowBlob;
 let lostRenderer, lostScene, lostCamera, lostMixer;
-let monsterLights, activeModel = 'monster', portal = null, heart = null;
+let monsterLights, activeModel = 'monster', portal = null, heart = null, patient = null, mirrorRenderer = null;
 let bowlLights, bowlSun, bowlHemi, bowlShadowCatcher, pmrem;
 let modelHeight = 1, modelBackZ = 0, modelDepth = 1;
 let lastFrameMs = performance.now();
@@ -205,6 +214,15 @@ async function initThree() {
     wallGapM: HEART_WALL_GAP_M, mount: loadHeartMount(), bpm: HEART_BPM, beatStrength: HEART_BEAT_STRENGTH, spinDegPerSec: HEART_SPIN_DEG_PER_S });
   heart.group.visible = false;
   anchor.add(heart.group);
+
+  // dental patient (marker PATIENT_MARKER_ID), table mode; loads in the background
+  patient = createPatient({ url: PATIENT_URL });
+  patient.group.visible = false;
+  anchor.add(patient.group);
+  mirrorRenderer = new THREE.WebGLRenderer({ canvas: $('mirror'), antialias: true, alpha: false });
+  mirrorRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  mirrorRenderer.setSize(150, 150, false);
+  mirrorRenderer.setClearColor(0x5a2a2a, 1);
 
   monsterHolder = new THREE.Group();
   if (MARKER_MOUNT === 'table') monsterHolder.rotation.x = Math.PI / 2;
@@ -488,6 +506,99 @@ window.addEventListener('keydown', (e) => { // arrow keys, for testing on a comp
   if (e.key === 'ArrowRight') changeDish(1);
 });
 
+// ----- dental quiz -----
+const quiz = { state: 'idle', order: [], i: 0, score: 0, target: null, lockUntil: 0, mirror: true, speak: QUIZ_SPEAK, shown: false };
+const quizUi = $('quizUi'), quizQ = $('quizQ'), quizInfo = $('quizInfo'), quizBtns = $('quizBtns'), mirrorWrap = $('mirrorWrap'), quizDone = $('quizDone');
+const isUpper = (n) => n[0] === '1' || n[0] === '2';
+const toothWords = (n) => `${isUpper(n) ? 'upper' : 'lower'} ${(n[0] === '1' || n[0] === '4') ? 'right' : 'left'}`;
+
+function startQuiz() {
+  if (!patient || !patient.ready) { quiz.state = 'idle'; return; }
+  const all = patient.toothNames.slice();
+  for (let i = all.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [all[i], all[j]] = [all[j], all[i]]; }
+  quiz.order = all.slice(0, QUIZ_LENGTH);
+  quiz.i = 0; quiz.score = 0; quiz.state = 'asking';
+  quizDone.classList.remove('show');
+  ask();
+}
+function ask() {
+  quiz.target = quiz.order[quiz.i];
+  patient.clearFlashes();
+  quizQ.innerHTML = `Tap tooth <b>${quiz.target}</b>`;
+  quizInfo.textContent = `Question ${quiz.i + 1} of ${quiz.order.length} · Score ${quiz.score}` + (isUpper(quiz.target) ? ' · Upper tooth: use the mirror' : '');
+  say(`Tap tooth ${quiz.target[0]} ${quiz.target[1]}`);
+}
+function say(text) {
+  if (!quiz.speak || !('speechSynthesis' in window)) return;
+  try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.rate = 0.95; speechSynthesis.speak(u); } catch { /* no voice */ }
+}
+function answer(hit) {
+  const now = performance.now();
+  if (quiz.state !== 'asking' || now < quiz.lockUntil) return;
+  if (!hit || !hit.tooth) { quizInfo.textContent = 'Tap right on a tooth'; return; }
+  const right = hit.tooth === quiz.target;
+  quiz.lockUntil = now + (right ? 1200 : 2400);
+  if (right) {
+    quiz.score++;
+    patient.flash(hit.mesh, 0x22c55e, 1200);
+    quizQ.innerHTML = `✓ Correct — tooth <b>${quiz.target}</b>`;
+    say('Correct');
+  } else {
+    patient.flash(hit.mesh, 0xef4444, 2400);
+    patient.flash(patient.tooth(quiz.target), 0x22c55e, 2400);
+    quizQ.innerHTML = `✗ That was <b>${hit.tooth}</b>. Tooth <b>${quiz.target}</b> is in green (${toothWords(quiz.target)})`;
+    say(`That was ${hit.tooth[0]} ${hit.tooth[1]}`);
+  }
+  setTimeout(() => {
+    quiz.i++;
+    if (quiz.i >= quiz.order.length) finishQuiz(); else ask();
+  }, right ? 1200 : 2400);
+}
+function finishQuiz() {
+  quiz.state = 'done';
+  patient.clearFlashes();
+  $('quizScore').textContent = `${quiz.score} / ${quiz.order.length}`;
+  quizDone.classList.add('show');
+  say(`You scored ${quiz.score} out of ${quiz.order.length}`);
+}
+$('againBtn').addEventListener('click', () => startQuiz());
+$('mirrorBtn').addEventListener('click', () => {
+  quiz.mirror = !quiz.mirror;
+  $('mirrorBtn').setAttribute('aria-pressed', String(quiz.mirror));
+});
+$('voiceBtn').addEventListener('click', () => {
+  quiz.speak = !quiz.speak;
+  $('voiceBtn').setAttribute('aria-pressed', String(quiz.speak));
+  $('voiceBtn').textContent = quiz.speak ? '🔊' : '🔇';
+  if (!quiz.speak && 'speechSynthesis' in window) speechSynthesis.cancel();
+});
+// taps: on the mirror (mirror-reversed picture) or on the head itself
+window.addEventListener('pointerup', (e) => {
+  if (activeModel !== 'patient' || !arRunning || !patient || !patient.ready || !e.isPrimary) return;
+  if (e.target.closest('button') || e.target.closest('#quizDone')) return;
+  const mr = $('mirror').getBoundingClientRect();
+  if (quiz.mirror && e.clientX >= mr.left && e.clientX <= mr.right && e.clientY >= mr.top && e.clientY <= mr.bottom) {
+    const ndc = { x: -(((e.clientX - mr.left) / mr.width) * 2 - 1), y: -(((e.clientY - mr.top) / mr.height) * 2 - 1) };
+    return answer(patient.pick(ndc, patient.mirrorCamera, true));
+  }
+  if (performance.now() - lastSeen > LOST_AFTER_MS) return;
+  const r = glCanvas.getBoundingClientRect();
+  const ndc = { x: ((e.clientX - r.left) / r.width) * 2 - 1, y: -(((e.clientY - r.top) / r.height) * 2 - 1) };
+  answer(patient.pick(ndc, camera3d, false));
+});
+function updateQuizUi(tracking) {
+  const show = activeModel === 'patient' && arRunning;
+  if (show !== quiz.shown) {
+    quiz.shown = show;
+    quizUi.classList.toggle('show', show);
+    quizBtns.classList.toggle('show', show);
+    if (!show) { quizDone.classList.remove('show'); mirrorWrap.classList.remove('show'); }
+  }
+  if (show && quiz.state === 'idle' && patient.ready) startQuiz();
+  if (show && quiz.state === 'idle' && !patient.ready) quizQ.textContent = patient.error ? 'The patient model failed to load' : 'Loading the patient…';
+  mirrorWrap.classList.toggle('show', show && quiz.mirror && tracking);
+}
+
 // ----- heart Table / Wall button -----
 const mountUi = $('mountUi');
 let mountUiShown = false;
@@ -670,11 +781,14 @@ function setActiveModel(kind) {
   monsterHolder.visible = shadowBlob.visible = monsterLights.visible = monster;
   if (portal) portal.group.visible = kind === 'portal';
   if (heart) heart.group.visible = kind === 'heart';
+  if (patient) patient.group.visible = kind === 'patient';
+  if (kind === 'patient' && quiz.state === 'idle') startQuiz();
   if (bowlLights) bowlLights.visible = bowlHemi.visible = bowl;
   if (!bowl) for (const d of dishes) if (d.holder) d.holder.visible = false;
   $('credit').textContent = bowl ? 'Dishes: generated with TRELLIS.2 (MIT)'
     : monster ? 'Monster: \u201cBlue Demon\u201d by Quaternius (CC0)'
-    : kind === 'heart' ? 'Heart: \u201cHuman Heart 3d Model\u201d via NIH 3D (CC0)' : '';
+    : kind === 'heart' ? 'Heart: \u201cHuman Heart 3d Model\u201d via NIH 3D (CC0)'
+    : kind === 'patient' ? 'Patient model: made with GPT-6 Astra (draft, not yet checked by dental faculty)' : '';
 }
 
 // ---------- room light estimate (from the camera picture) ----------
@@ -907,6 +1021,8 @@ function onWorkerMessage(e) {
     if (activeModel !== 'portal') setActiveModel('portal');
   } else if (m.id === HEART_MARKER_ID) {
     if (activeModel !== 'heart') setActiveModel('heart');
+  } else if (m.id === PATIENT_MARKER_ID) {
+    if (activeModel !== 'patient') setActiveModel('patient');
   } else {
     if (activeModel !== 'monster') setActiveModel('monster');
     placeMonster(size);
@@ -942,8 +1058,13 @@ function frame() {
   }
   if (activeModel === 'portal') portal.update(nowMs / 1000, monsterOpacity, renderer.getPixelRatio());
   if (activeModel === 'heart') heart.update(nowMs / 1000, dt, monsterOpacity);
+  if (activeModel === 'patient') patient.update(nowMs / 1000, monsterOpacity);
   mainMixer.update(dt);
   renderer.render(scene, camera3d);
+  updateQuizUi(tracking);
+  if (activeModel === 'patient' && quiz.mirror && anchor.visible && patient.mirrorCamera) {
+    mirrorRenderer.render(scene, patient.mirrorCamera);
+  }
   updateMenuUi(tracking);
   updateMountUi();
   if (menu) updateLabels(tracking); // after render, so the bowl's 3D position is current
@@ -982,6 +1103,7 @@ function updateDebug(tracking) {
     `Room light ${room.ready ? `bright ${(room.lum / 0.18).toFixed(2)}, contrast ${room.contrast.toFixed(2)}, colour #${tmpTint.setRGB(room.r, room.g, room.b).multiplyScalar(1 / Math.max(room.r, room.g, room.b, 1e-4)).getHexString()}` : '-'}`,
     `Portal     ${portal ? `${portal.starCount} stars, ${PORTAL_DIAMETER_M * 100} cm, ${PORTAL_DEPTH_M} m deep` : '-'}`,
     `Heart      ${!heart ? '-' : heart.error ? 'FAILED: ' + heart.error : heart.ready ? `${heart.triangles} triangles, ${HEART_BPM} bpm, ${heart.mount} mode` : 'loading...'}`,
+    `Patient    ${!patient ? '-' : patient.error ? 'FAILED: ' + patient.error : patient.ready ? `${patient.toothNames.length} teeth, ${patient.triangles} triangles` : 'loading...'}`,
     `Menu       ${menuError ? 'FAILED: ' + menuError : !menu ? 'loading...' : `dish ${dishIndex + 1}/${dishes.length}, loaded ${dishes.filter((d) => d.holder).length}/${dishes.length}${envReady ? ', reflections on' : ''}`}`,
   ].join('\n');
 }
@@ -1064,6 +1186,7 @@ window.addEventListener('scroll', () => hintEl.classList.remove('show'), { passi
   threeReady = Promise.all([initThree(), initWorker()]);
   // the food menu loads in the background; the monster doesn't wait for it
   threeReady.then(() => heart.load(new GLTFLoader())).catch((e) => console.error(e));
+  threeReady.then(() => patient.load(new GLTFLoader())).catch((e) => console.error(e));
   threeReady.then(() => initMenu()).catch((e) => { menuError = (e && e.message) || String(e); console.error(e); });
   threeReady.then(resetStartButton).catch((e) => showMessage('generic', 'Could not load: ' + (e.message || e)));
   $('startBtn').addEventListener('click', () => startAR());

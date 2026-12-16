@@ -133,3 +133,13 @@ flat, heart floats above it; Wall = sheet on a wall or monitor, heart floats upr
 its back to the wall. The phone remembers the last choice. Settings (size, hover height, wall gap,
 default mode, beats per minute, squeeze strength, turning speed) are the `HEART_...` lines at the top of `js/app.js`.
 To regenerate the sheet: `.venv/bin/python tools/make_markers.py` (it also rewrites `js/markers-config.js`).
+
+
+## Dental patient quiz (marker ID 6)
+Print `markers/patient.pdf` at 100% / Actual size and lay it flat. Stand at its text edge, behind the patient's
+head (the 12 o'clock position). A life-size head lies back with its mouth open, and the quiz asks for
+10 random teeth by FDI number ("Tap tooth 36"), spoken aloud too (🔊 mutes it). Tap the tooth on the head, or
+for upper teeth tap it in the round **mirror** view (bottom left), which shows the upper arch reversed like a
+real dental mirror. Wrong answers flash red and the right tooth flashes green. Settings are the `PATIENT_...`
+and `QUIZ_...` lines at the top of `js/app.js`; the model logic is in `js/patient.js`.
+The model is a draft and has not been checked by dental faculty.
